@@ -17,7 +17,7 @@
 
 | 項目 | 実装 |
 | :--- | :--- |
-| **マニフェストの宣言** | `<uses-feature android:name="android.hardware.type.watch" android:required="false" />` により、ウォッチの端末に APK を単体でインストールできます |
+| **フォームファクタの判定** | 実行時に `EnvironmentUtils.isWatch(context)`（`UiModeManager.currentModeType`）だけで判定します。マニフェストで `android.hardware.type.watch` は宣言していません |
 | **UI のフレームワーク** | ネイティブの `androidx.wear.compose:compose-material3`（`WearShizukuTheme`、`TransformingLazyColumn`、`SurfaceTransformation`、`WearAlertDialog`）。`EnvironmentUtils.isWatch(context)` で切り替えます |
 | **画面** | `WearHomeScreen.kt`、`WearApplicationManagementScreen.kt`、`WearSettingsScreen.kt`、`WearStarterScreen.kt`、`LabFeaturesActivity.kt`（Wear 用の分岐） |
 | **テーマ** | API 31 以降はダイナミックカラー（`WearDynamicColorScheme`）。OLED 向けに真っ黒（`#000000`）の背景も選べます |

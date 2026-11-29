@@ -1,6 +1,5 @@
 package moe.shizuku.manager.receiver
 
-import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,20 +7,15 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -41,6 +35,8 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbClient
 import moe.shizuku.manager.adb.AdbKey
 import moe.shizuku.manager.adb.AdbMdns
+import moe.shizuku.manager.adb.AdbPortHistory
+import moe.shizuku.manager.adb.AdbPortScanner
 import moe.shizuku.manager.adb.AdbSettings
 import moe.shizuku.manager.adb.PreferenceAdbKeyStore
 import moe.shizuku.manager.starter.Starter
@@ -52,9 +48,11 @@ import rikka.shizuku.Shizuku
  * `BootCompleteReceiver.goAsync()`.
  *
  * Advantages over the legacy BroadcastReceiver flow:
- * - Waits for `TRANSPORT_WIFI` via OS network constraints instead of racing Wi-Fi association.
+ * - Waits for an unmetered network (Wi-Fi or Ethernet) via OS network constraints instead of
+ *   racing DHCP / network readiness.
  * - Eliminates the 10-second BroadcastReceiver ANR ceiling with a configurable discovery window.
- * - Uses OS-managed exponential backoff retries and `setPersisted(true)` across process restarts.
+ * - Uses OS-managed exponential backoff retries without persisting stale boot-count extras across
+ *   subsequent reboots.
  * - Supports direct `adb tcpip` startup when `service.adb.tcp.port` / `persist.adb.tcp.port` is set.
  * - Waits for `ACTION_USER_PRESENT` on Android 11–16 when the keyguard is locked so the system
  *   does not reset `adb_wifi_enabled` to `0` mid-discovery.
@@ -84,23 +82,24 @@ object AdbBootStartScheduler {
             JOB_ID_ADB_BOOT_START,
             ComponentName(appCtx, AdbBootStartJobService::class.java)
         )
-            .setPersisted(true)
             .setExtras(extras)
             .setBackoffCriteria(BACKOFF_INITIAL_MS, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+            .setRequiredNetworkType(
+                if (hasTcpPort) {
+                    // Direct loopback adb tcpip startup (127.0.0.1:$tcpPort) does not require a network.
+                    JobInfo.NETWORK_TYPE_NONE
+                } else {
+                    // Unmetered covers both Wi-Fi and Ethernet (Android TV) and ensures IP/DHCP readiness.
+                    JobInfo.NETWORK_TYPE_UNMETERED
+                }
+            )
 
-        if (hasTcpPort) {
-            // Direct loopback adb tcpip startup (127.0.0.1:$tcpPort) does not require Wi-Fi.
-            builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_NONE)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val wifiRequest = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build()
-            builder.setRequiredNetwork(wifiRequest)
-        } else {
-            builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
-        }
+        val result = runCatching {
+            scheduler.schedule(builder.build())
+        }.onFailure { t ->
+            Log.e(AppConstants.TAG, "Failed to schedule AdbBootStartJobService (bootCount=$bootCount)", t)
+        }.getOrDefault(JobScheduler.RESULT_FAILURE)
 
-        val result = scheduler.schedule(builder.build())
         Log.d(AppConstants.TAG, "Scheduled AdbBootStartJobService (bootCount=$bootCount, result=$result)")
         return result == JobScheduler.RESULT_SUCCESS
     }
@@ -146,7 +145,7 @@ class AdbBootStartJobService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         activeJob?.cancel()
         activeJob = null
-        // Reschedule if Wi-Fi dropped or the system preempted the job before completion.
+        // Reschedule if the network dropped or the system preempted the job before completion.
         return !Shizuku.pingBinder()
     }
 
@@ -189,41 +188,57 @@ class AdbBootStartJobService : JobService() {
             return Outcome.DONE
         }
 
-        if (!AdbMdns.hasLocalNetworkPermission(this)) {
-            Log.w(AppConstants.TAG, "ACCESS_LOCAL_NETWORK not granted; cannot discover ADB mDNS")
-            showLocalNetworkPermissionNotification()
-            return Outcome.DONE
-        }
-
-        // On Android 11–16 (API 30–36), the system resets `adb_wifi_enabled` to 0 while the
-        // screen is locked. Wait for unlock before enabling wireless ADB and running discovery.
-        if (!AdbSettings.isReadRedactedPlatform() && isKeyguardLocked()) {
-            Log.d(
-                AppConstants.TAG,
-                "Device is locked on API ${Build.VERSION.SDK_INT}; waiting for ACTION_USER_PRESENT"
-            )
-            if (!waitForUserPresent(KEYGUARD_UNLOCK_TIMEOUT_MS)) {
-                Log.d(AppConstants.TAG, "Timed out waiting for device unlock; deferring ADB boot start")
-                return Outcome.RETRY
-            }
-        }
-
+        val hasLocalNetPerm = AdbMdns.hasLocalNetworkPermission(this)
+        val discoveryTimeoutMs = ShizukuSettings.getBootDiscoveryTimeoutSeconds() * 1000L
         val prepare = AdbSettings.prepareWirelessAdbForBoot(this)
         if (prepare == AdbSettings.BootPrepareResult.UNAVAILABLE) {
-            Log.w(AppConstants.TAG, "Wireless ADB settings could not be enabled automatically")
-            if (ShizukuSettings.isBootFallbackNotificationEnabled()) {
-                showManualWirelessToggleNotification()
+            Log.w(
+                AppConstants.TAG,
+                "Wireless ADB settings could not be enabled automatically; running bounded discovery probe"
+            )
+            val probeTimeoutMs = minOf(discoveryTimeoutMs, UNAVAILABLE_MDNS_PROBE_TIMEOUT_MS)
+            val probedEndpoint = discoverLocalAdbEndpoint(probeTimeoutMs, enableMdns = hasLocalNetPerm)
+            if (probedEndpoint == null) {
+                if (!hasLocalNetPerm) {
+                    showLocalNetworkPermissionNotification()
+                } else if (ShizukuSettings.isBootFallbackNotificationEnabled()) {
+                    showManualWirelessToggleNotification()
+                }
+                return Outcome.DONE
             }
-            return Outcome.DONE
+            val (host, port) = probedEndpoint
+            AdbPortHistory.record(this, port)
+            val started = connectAndStartServer(host, port, requireTls = true)
+            return if (started) {
+                markBootHandled(bootCount)
+                clearFallbackNotification()
+                Log.i(AppConstants.TAG, "Nightzuku server started via wireless ADB on boot ($host:$port)")
+                Outcome.DONE
+            } else {
+                handleAttemptFailure(bootCount, "ADB starter command did not bring up binder")
+            }
         }
 
-        val discoveryTimeoutMs = ShizukuSettings.getBootDiscoveryTimeoutSeconds() * 1000L
-        val endpoint = discoverLocalAdbEndpoint(discoveryTimeoutMs)
+        val endpoint = discoverLocalAdbEndpoint(discoveryTimeoutMs, enableMdns = hasLocalNetPerm)
         if (endpoint == null) {
-            return handleAttemptFailure(bootCount, "mDNS discovery timed out")
+            if (!hasLocalNetPerm) {
+                Log.w(AppConstants.TAG, "ACCESS_LOCAL_NETWORK not granted and loopback scan found no ADB port")
+                showLocalNetworkPermissionNotification()
+                return Outcome.DONE
+            }
+            if (prepare == AdbSettings.BootPrepareResult.ENABLED &&
+                !AdbSettings.isWirelessAdbEnabled(contentResolver)
+            ) {
+                return handleAttemptFailure(
+                    bootCount,
+                    "AdbService reset adb_wifi_enabled during discovery"
+                )
+            }
+            return handleAttemptFailure(bootCount, "Wireless ADB discovery timed out")
         }
 
         val (host, port) = endpoint
+        AdbPortHistory.record(this, port)
         val started = connectAndStartServer(host, port, requireTls = true)
 
         return if (started) {
@@ -266,53 +281,35 @@ class AdbBootStartJobService : JobService() {
         }
     }
 
-    private fun isKeyguardLocked(): Boolean {
-        val km = getSystemService(KeyguardManager::class.java) ?: return false
-        return km.isDeviceLocked || km.isKeyguardLocked
-    }
-
-    private suspend fun waitForUserPresent(timeoutMs: Long): Boolean {
-        if (!isKeyguardLocked()) {
-            return true
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun discoverLocalAdbEndpoint(
+        timeoutMs: Long,
+        enableMdns: Boolean = true,
+    ): Pair<String, Int>? {
+        val discovered = CompletableDeferred<Pair<String, Int>>()
+        val scanner = AdbPortScanner(
+            log = { Log.d(AppConstants.TAG, it) },
+            order = AdbPortScanner.buildOrder(AdbPortHistory.load(this)),
+            requireTlsOnly = true
+        ) { port ->
+            discovered.complete(AdbPortScanner.LOOPBACK_IP to port)
         }
-        val unlocked = CompletableDeferred<Unit>()
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (Intent.ACTION_USER_PRESENT == intent.action && !isKeyguardLocked()) {
-                    unlocked.complete(Unit)
+        val adbMdns = if (enableMdns) {
+            AdbMdns(this, AdbMdns.TLS_CONNECT) { (host, port) ->
+                if (port in 1..65535 && host.isNotEmpty()) {
+                    discovered.complete(host to port)
                 }
             }
+        } else {
+            null
         }
-        ContextCompat.registerReceiver(
-            this,
-            receiver,
-            IntentFilter(Intent.ACTION_USER_PRESENT),
-            ContextCompat.RECEIVER_EXPORTED
-        )
-        return try {
-            // Re-check after registration to avoid racing an unlock that occurred beforehand.
-            if (!isKeyguardLocked()) {
-                return true
-            }
-            withTimeoutOrNull(timeoutMs) { unlocked.await() } != null
-        } finally {
-            runCatching { unregisterReceiver(receiver) }
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun discoverLocalAdbEndpoint(timeoutMs: Long): Pair<String, Int>? {
-        val discovered = CompletableDeferred<Pair<String, Int>>()
-        val adbMdns = AdbMdns(this, AdbMdns.TLS_CONNECT) { (host, port) ->
-            if (port in 1..65535 && host.isNotEmpty()) {
-                discovered.complete(host to port)
-            }
-        }
-        adbMdns.start()
+        scanner.start()
+        adbMdns?.start()
         return try {
             withTimeoutOrNull(timeoutMs) { discovered.await() }
         } finally {
-            adbMdns.stop()
+            scanner.stop()
+            adbMdns?.stop()
         }
     }
 
@@ -430,7 +427,7 @@ class AdbBootStartJobService : JobService() {
 
     companion object {
         private const val BINDER_WAIT_TIMEOUT_MS = 5_000L
-        private const val KEYGUARD_UNLOCK_TIMEOUT_MS = 120_000L
+        private const val UNAVAILABLE_MDNS_PROBE_TIMEOUT_MS = 8_000L
         private const val CHANNEL_ID = "adb_boot_start_status"
         private const val NOTIFICATION_ID_BOOT_FALLBACK = 4211
         private const val PREF_RETRY_BOOT_COUNT = "adb_boot_retry_boot_count"

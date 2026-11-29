@@ -34,7 +34,7 @@ description=Short technical description
 usesShellBridge=true
 requireNightzuku=true
 minNightzukuApi=1
-minNightzukuVersion=13
+minNightzukuVersion=63
 ```
 
 `action.sh`:
@@ -77,7 +77,7 @@ cd my-module && zip -r ../my-module.zip .
 
 | 目的 | フック | ポリシーによる制限 |
 | :--- | :--- | :--- |
-| ユーザーが必要なときに実行するコマンド | `action.sh` | すべてのモードで許可 |
+| ユーザーが必要なときに実行するコマンド | `action.sh` | セーフモードでは、モジュールが完全信頼でなければブロック。カスタム／フルアクセスモードでは許可 |
 | セッションごとの初期化 | `service.sh` | セーフモードではブロック。フル／カスタム＋サービスの権限と、バックグラウンドアクションが必要（または完全信頼） |
 | 対話型の設定画面 | `webui/index.html` | モジュールごとに分けられた `https://mod-<hash>.appassets.androidplatform.net/` で配信。シェルのブリッジを使うには `usesShellBridge=true` を指定 |
 

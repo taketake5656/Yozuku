@@ -69,11 +69,11 @@ Yozuku は 2 つの Binder の経路を同時に動かし、`ClientRouting` で�
 | [GitHub カタログ](docs/github-catalog.md) | `topic:adb-modules` による分散型の検索、トークンの暗号化、インストール方法、API の利用上限 |
 | [NightDog のしくみ](docs/nightdog.md) | サーバーのウォッチドッグの状態遷移、`NightDogClient` による監視、`JobScheduler` によるアップデートの確認 |
 | [Yozuku コネクタ](docs/nightzuku-connectors.md) | サードパーティの起動用アプリ向けのローカルの `ContentProvider`（`content://kerneldroid.nightzuku.connector`） |
-| [Android 17 互換性](docs/android-17-compatibility.md) | 確認済みの非公開 API のシグネチャ（`IPermissionManager`、`IPackageManager`、`IUserManager`）と `Android17Compat` |
+| [Android 17 の GSI と Shizuku の調査](docs/android17/README.md) | リリースの経緯、16 個の GSI の比較、フレームワークと ADB についての調査結果、Discussion #19 の検証 |
 | [Android TV サポート](docs/android-tv-support.md) | TV 用の Compose の構成、十字キーのフォーカス、テーマ |
-| [Wear OS 互換性](docs/wearos-compatibility.md) | ウォッチ向けのマニフェストの指定、Wear Material 3 のコンポーネント、SDK の互換性 |
+| [Wear OS 互換性](docs/wearos-compatibility.md) | 実行時のウォッチの判定、Wear Material 3 のコンポーネント、SDK の互換性 |
 | [Wear OS ペア設定ガイド](docs/wearos-pairing.md) | Wear OS 5 以降でのワイヤレス ADB のペア設定の手順と、トラブルシューティング |
-| [ADB のループバック制限についてのメモ](docs/adb-loopback-restriction-memo.md) | 将来 `adbd` への localhost（`127.0.0.1`）接続が制限される可能性と、ループバックを使わない起動方法 |
+| [ADB のループバック制限についてのメモ](docs/adb-loopback-restriction-memo.md) | Android 17 以降で、単純な `adb tcpip` のループバックによる起動が不安定な理由 |
 
 ## 開発者向けの情報とビルド
 
@@ -174,10 +174,11 @@ cd Yozuku
 **Apache License 2.0**（`LICENSE`）で公開しています。
 
 - **ランチャーのアイコン**: `manager/src/main/res/mipmap*/ic_launcher*.png` は、Yozuku を表す目的にのみ使用できます。
-- **パッケージの名称と ID**: 派生物では、`Shizuku` という名前や、アプリケーション ID `moe.shizuku.privileged.api` を使用できません。このフォークは `kerneldroid.nightzuku` を使っています。
+- **パッケージの名称と ID**: アプリ本体は `kerneldroid.nightzuku` を使っています。上流の公式リリースでは、`moe.shizuku.privileged.api` の互換スタブ（このフォークではビルドしません）と、任意で使うステルス ID 版（`com.*`）も公開しています。派生版や非公式版では、`Shizuku` という名前や、このスタブのアプリケーション ID を使用できません。
 
 ## クレジット
 
 - [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku) — 上流のアーキテクチャとプロトコル
 - [Razgame](https://github.com/RazGame/Shizuku) — [アプリ一覧の修正](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
 - [Porter（d4rken-org）](https://github.com/d4rken-org/porter) — セキュリティ強化のアイデア（パッケージの署名の検証、設定ファイルの所有権の受け渡し、権限の要求のなりすまし対策、ワイヤレス ADB／mDNS の境界条件の分析）。Nightzuku 向けに独自に作り直しています
+- [Dimlos-jp/Dimzuku](https://github.com/Dimlos-jp/Dimzuku) と [BombPerry/Shizuku](https://github.com/BombPerry/Shizuku) — ロック解除前のワイヤレス ADB による起動時の自動起動（`LOCKED_BOOT_COMPLETED` で Wi-Fi を待ち、`adb_wifi_enabled` で起動）、ループバックの `AdbPortScanner`、ポートの履歴による優先順位付け（Apache 2.0）

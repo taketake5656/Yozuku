@@ -18,14 +18,14 @@ GitHub Topics（`topic:adb-modules`）を使って、Yozuku の ADB モジュー
 | GitHub のアカウントあたりのモジュールの最大数 | すべてのリポジトリの合計で `4`（公式のオーナー `kerneldroid` は対象外） |
 | 認証なしの GitHub API の上限 | `1 時間あたり 60 回` |
 | 認証あり（PAT）の GitHub API の上限 | `1 時間あたり 5,000 回` |
-| 条件付きのリクエスト | 使える場合は ETag / `304 Not Modified` を使います（`RateLimitTracker`） |
+| 条件付きのリクエスト | 使っていません。`RateLimitTracker` が読むのは `x-ratelimit-remaining` / `x-ratelimit-reset` だけです |
 | ローカルのキャッシュの有効期間 | `6 時間` |
 
 ## インストール方法
 
 | 方法 | しくみ |
 | :--- | :--- |
-| **ソースから** | 判定した既定のブランチについて GitHub Contents API に問い合わせ、`SourceZipBuilder` が `module.prop`、`*.sh`、`banner.*`、`webui/**` だけを含む ZIP を作ります |
+| **ソースから** | 判定した既定のブランチについて GitHub Contents API に問い合わせ、`SourceZipBuilder` が、`.git/`、`.github/`、ルートのライセンスと ignore のファイルを除くすべてのソースのファイルを、判定した `subPath` に従って ZIP にまとめます |
 | **リリース ZIP から** | GitHub Releases API に問い合わせ、モジュール ID のパターンでアセットを選び、そのままインストールします |
 
 ## トークンの安全性
@@ -33,7 +33,7 @@ GitHub Topics（`topic:adb-modules`）を使って、Yozuku の ADB モジュー
 - `TokenStore` で、AndroidKeyStore（`AES/GCM/NoPadding`）により暗号化して保存します。以前の暗号化されていないトークンは、起動時に移行します。
 - `ghp_` / `github_pat_` で始まり、`30` 文字以上であるかを検証します。
 - logcat には書き出しません。
-- `api.github.com` と `github.com` にだけ送ります（サードパーティの `updateJson` の URL には送りません）。
+- GitHub のホスト（`api.github.com`、`raw.githubusercontent.com`、`github.com` と、それぞれのサブドメイン）にだけ送ります。サードパーティの `updateJson` の URL には送りません。
 
 ## プラットフォームごとの対応
 

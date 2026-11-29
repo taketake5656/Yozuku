@@ -6,7 +6,7 @@ ADB モジュールは、Yozuku のアプリ専用のストレージにインス
 
 ## アーカイブの構成
 
-正しいモジュールのアーカイブは、ZIP のルートに `module.prop` を含みます。絶対パスや `..` を含むパスは、展開のときに拒否されます。
+正しいモジュールのアーカイブは、ZIP のルートに `module.prop` を含みます。展開のときに、パスの先頭のスラッシュは取り除き、空・`.`・`..` の要素を含むパスは拒否します。正規化したパスがフォルダの中にあることは、`ModuleRuntimeUtils.ensureInside` で確かめます。
 
 ```text
 module.zip
@@ -36,7 +36,7 @@ module.zip
 | `usesShellBridge` | いいえ | `true` にすると、WebUI に `window.Nightzuku` / `window.Shizuku` を公開します |
 | `requireNightzuku` | いいえ | インストール時と実行時のガードの確認で、本物の Nightzuku のホストであることを求めます |
 | `minNightzukuApi` | いいえ | `NIGHTZUKU_MODULES_API` の最小値（整数） |
-| `minNightzukuVersion` | いいえ | Nightzuku のメジャーバージョン／バージョンの最小値 |
+| `minNightzukuVersion` | いいえ | アプリの `versionCode` の最小値（r63 なら `63`） |
 | `updateJson` | いいえ | アップデートの情報の HTTPS の URL |
 
 `service.sh` は、モジュールのルートにあれば自動で見つけます。
@@ -47,9 +47,9 @@ module.zip
 2. `module.prop` を読み取り、`minNightzukuApi` / `minNightzukuVersion` を確認します。
 3. 正規化したパスがフォルダの中にあることを確かめながら（`ModuleRuntimeUtils.ensureInside`）、一時フォルダに展開します。
 4. `.sh` のファイルに実行権限を付け、ホストの証明の情報 `.nightzuku_env` を作ります。
-5. アップデートのときは、既存のフォルダを `<id>.backup` に移し、`.source.prop` と `disable` の状態を引き継ぎます。失敗したときは、まとめて元に戻します。
+5. アップデートのときは、既存のフォルダを `.<id>.backup` に移し、`.source.prop` と `disable` の状態を引き継ぎます。失敗したときは、まとめて元に戻します。
 
-> 注: コード（`AdbModuleManager.kt`）では、一時フォルダは `.<id>.installing`、バックアップは `.<id>.backup` と、名前の先頭にドットが付きます。
+> 注: コード（`AdbModuleManager.kt`）では、一時フォルダの名前も `.<id>.installing` と、先頭にドットが付きます。
 
 | パラメーター | 上限 |
 | :--- | :--- |
@@ -68,7 +68,8 @@ module.zip
 
 | 変数 | 値 |
 | :--- | :--- |
-| `MODDIR` | `/data/user/0/kerneldroid.nightzuku/files/adb_modules/<id>`（注を参照） |
+| `MODDIR` | `/data/local/tmp/kerneldroid.nightzuku/adb_modules/<id>`（シェル用の写し先。スクリプトは UID 2000 で動きます。注を参照） |
+| `NIGHTZUKU_APP_MODDIR` | アプリの専用フォルダ（`files/adb_modules/<id>`）。ホストだけが使える保存先が必要なモジュール向け |
 | `ASH_STANDALONE` | `1` |
 | `SHIZUKU_MODULE_ID` | モジュールの `id` |
 | `SHIZUKU_MODULE_MODE` | `safe` \| `custom` \| `full` |
@@ -80,21 +81,20 @@ module.zip
 | `NIGHTZUKU_HOST_VERSION_CODE` | アプリの `versionCode` |
 | `NIGHTZUKU_MODULES_API` | `2` |
 | `NIGHTZUKU_BINDER_DESCRIPTOR` | `kerneldroid.nightzuku.INightService` |
-| `NIGHTZUKU_PROVIDER_AUTHORITY` | `kerneldroid.nightzuku.nightzuku`（注を参照） |
+| `NIGHTZUKU_PROVIDER_AUTHORITY` | `kerneldroid.nightzuku.nightzuku`（正式な値。`.shizuku` は従来の別名として残っています） |
 | `NIGHTZUKU_SIGNER_SHA256` | アプリの署名証明書の SHA-256（16 進数） |
 | `NIGHTZUKU_SESSION_TOKEN` | モジュールに結び付いた 64 文字の HMAC-SHA256 のトークン |
 
-> 注（コードとの違い）:
->
-> - **`MODDIR`**: r63 のコード（`ModuleRuntimeUtils.buildModuleEnvironment`、`syncModuleToShellRuntime`）では、`action.sh` / `service.sh` を実行する前に、モジュールのフォルダを tar でシェル用のフォルダ `/data/local/tmp/kerneldroid.nightzuku/adb_modules/<id>` に写し、`MODDIR` と作業フォルダもそこにします。ADB（UID `2000`、`u:r:shell:s0`）で動くサーバーが、SELinux の制限でアプリの専用フォルダを読めない問題を避けるためです。上流の文書の `/data/user/0/...` は、アプリ側にあるモジュール本体の場所です。
-> - **`NIGHTZUKU_PROVIDER_AUTHORITY`**: 上流の英語の文書は `kerneldroid.nightzuku.shizuku` としていますが、コード（`ModuleRuntimeUtils.kt`）が設定する値は `kerneldroid.nightzuku.nightzuku` です（`NightProtocol.PROVIDER_SUFFIX` が `.nightzuku`）。このページはコードに合わせています。どちらのオーソリティも同じプロバイダ（`ShizukuManagerProvider`）を指します。
+> 注: `MODDIR` は、`action.sh` / `service.sh` を実行する前に、アプリ側のモジュールのフォルダ（`NIGHTZUKU_APP_MODDIR`）を写した先です（`ModuleRuntimeUtils.buildModuleEnvironment`、`syncModuleToShellRuntime`）。ADB（UID `2000`、`u:r:shell:s0`）で動くサーバーが、SELinux の制限でアプリの専用フォルダを読めない問題を避けるためです。上流の文書は「UID 2000 で動く」としていますが、root で起動したサーバーでは、スクリプトは UID `0` で動きます。
 
 ## 実行のポリシー
 
 | フック | 実行のきっかけ | セーフモード | カスタム／フルアクセスモード | ログファイル |
 | :--- | :--- | :--- | :--- | :--- |
-| `action.sh` | ユーザーが手動で実行 | 許可 | 許可 | `logs/action-last.log` |
+| `action.sh` | ユーザーが手動で実行 | モジュールが完全信頼でなければブロック | 許可 | `logs/action-last.log` |
 | `service.sh` | Binder のセッションごとに 1 回、およびアップデートの後 | ブロック | サービスの権限と「バックグラウンドアクション」が有効なとき（または完全信頼）に許可 | `logs/service-last.log` |
+
+> 注: コード（`ModuleSettings.canRunAction`）では、カスタムモードで `action.sh` を実行できるのは、カスタムの権限で「アクション」を許可しているとき（または完全信頼）だけです。
 
 ## フォーク対策のホストの証明（`nightzuku-guard`）
 
@@ -103,12 +103,10 @@ module.zip
 1. **身元の確認**: `MODDIR`、`NIGHTZUKU_HOST_PKG`、`NIGHTZUKU_BINDER_DESCRIPTOR` を確かめます。
 2. **署名付きの環境ファイル**: `NIGHTZUKU_SESSION_TOKEN` を `$MODDIR/.nightzuku_env` と比べます。
 3. **IPC による問い合わせ（`verifyNightzukuHost`）**:
-   - シェル: `content call --uri content://kerneldroid.nightzuku.nightzuku --method verifyNightzukuHost --arg "guard-probe"`（SELinux で `content call` が使えないときは、`.nightzuku_env` のトークンでの確認に切り替えます）。
+   - シェル: `content call --uri content://kerneldroid.nightzuku.nightzuku --method verifyNightzukuHost --arg "guard-<pid>-<time>" --extra "moduleId:s:<id>"`（SELinux で `content call` が使えないときは、`.nightzuku_env` のトークンでの確認に切り替えます）。
    - WebUI: `window.Nightzuku.verifyHost(nonce)` で、`genuine=true` と 64 桁の 16 進数の HMAC のトークンを確かめます。
 
-> 注: 上流の英語の文書は、シェルの例の URI を `content://kerneldroid.nightzuku.shizuku` としていますが、テスト用モジュールの `nightzuku-guard.sh` が問い合わせるのは `content://kerneldroid.nightzuku.nightzuku`（`NIGHTZUKU_REQUIRED_AUTHORITY`）です。このページはガードのコードに合わせています。
->
-> ガードは読み込むだけでは確認を行いません。シェルではガードを読み込んだあとに `require_nightzuku_host` を、WebUI では `NightzukuGuard.enforce(...)` を呼び出してください（テスト用モジュールの `action.sh` と `webui/index.html` と同じ書き方です。使い方は [ADB モジュール ガイド](adb-modules-guide.md) を参照）。
+> 注: ガードは読み込むだけでは確認を行いません。シェルではガードを読み込んだあとに `require_nightzuku_host` を、WebUI では `NightzukuGuard.enforce(...)` を呼び出してください（テスト用モジュールの `action.sh` と `webui/index.html` と同じ書き方です。使い方は [ADB モジュール ガイド](adb-modules-guide.md) を参照）。
 >
 > ガードには、期待するアプリの署名証明書の SHA-256 を指定して、`NIGHTZUKU_SIGNER_SHA256` と一致しなければ止める機能もあります（シェルは `require_nightzuku_host "<SHA-256>"`、WebUI は `expectedSignerSha256`）。
 >
@@ -128,7 +126,7 @@ https://mod-<sha256_prefix>.appassets.androidplatform.net/
 
 | ブリッジのメソッド | 説明 |
 | :--- | :--- |
-| `getModuleInfo()` | JSON の情報（`id`、`version`、`accessMode`、`trusted`、`hostPackage`、`wireDescriptor`、`moduleApiVersion`、`hostToken`）を返します |
+| `getModuleInfo()` | モジュールの情報と、入れ子になった `host` オブジェクト（`packageName`、`binderDescriptor`、`modulesApiVersion`、`signerSha256` など）を返します。証明のトークンは `verifyHost(nonce)` から得ます |
 | `verifyHost(nonce)` | `nightzuku-guard.js` が使う、署名付きのホストの証明を返します |
 | `exec(command)` | 既定のタイムアウト `120 秒` でシェルのコマンドを実行します |
 | `execWithOptions(command, optionsJson)` | `timeoutSeconds`、`cwd`、`stdin`（`64 KB` 以下）、`env` を指定して実行します |

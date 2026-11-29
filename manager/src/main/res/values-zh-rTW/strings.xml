@@ -503,4 +503,9 @@
     <string name="settings_boot_retries_summary">%1$d 次</string>
     <string name="settings_boot_fallback_notification_title">失敗時通知</string>
     <string name="settings_boot_fallback_notification_summary">自動探索失敗時，顯示切換無線偵錯的提示</string>
+    <string name="tv_action_back">返回</string>
+    <string name="tv_state_on">開</string>
+    <string name="tv_state_off">關</string>
+    <string name="tv_app_authorized">已授權</string>
+    <string name="tv_app_denied">已拒絕</string>
 </resources>

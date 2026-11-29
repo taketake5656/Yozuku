@@ -541,6 +541,11 @@
     <string name="settings_boot_retries_summary">%1$d 回</string>
     <string name="settings_boot_fallback_notification_title">失敗時の通知</string>
     <string name="settings_boot_fallback_notification_summary">自動での検出に失敗したとき、ワイヤレスデバッグのオン・オフを促す通知を表示します</string>
+    <string name="tv_action_back">戻る</string>
+    <string name="tv_state_on">オン</string>
+    <string name="tv_state_off">オフ</string>
+    <string name="tv_app_authorized">許可済み</string>
+    <string name="tv_app_denied">拒否</string>
 
     <!-- Theme strings (app resources since upstream r60; dark_theme_auto_* still override rikka core) -->
     <string name="dark_theme">ダークテーマ</string>

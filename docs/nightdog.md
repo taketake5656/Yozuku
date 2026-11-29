@@ -12,7 +12,7 @@ Yozuku は、特権が必要なプロセスの監視と、特権の要らない�
 ### 1. サーバーのウォッチドッグ（`shizuku_server` の中の `NightDog`）
 
 - **ハートビートの監視**: `ShizukuService` は、メインの `Looper` で `5 秒` ごとに `NightDog.beat()` を呼びます。専用のデーモンの `HandlerThread`（`nightdog`）が、`min(ポーリング間隔, タイムアウトまでの残り時間)` ごとに、`60 秒` のタイムアウトに対して新しさを確認します。止まっていた場合は、メインスレッドのスタックトレースを記録し、`Process.killProcess(Process.myPid())` を呼んで、`rust/starter` にサーバーを起動し直させます。
-- **システムサービスの復旧**: `package`、`activity`、`user`、`appops`、（あれば）`permissionmgr` に `IBinder.linkToDeath` を登録し、補助として `pingBinder()` による定期的な確認も行います。失敗したサービスは、指数関数的に間隔を延ばしながら（`5 秒` → `60 秒`、最大 `10` 回）接続し直します。
+- **システムサービスの復旧**: `package`、`activity`、`user`、`appops`、（あれば）`permissionmgr` に `IBinder.linkToDeath` を登録し、補助として `pingBinder()` による定期的な確認も行います。失敗したサービスは、指数関数的に間隔を延ばしながら（`2 秒` → `5 秒` → `60 秒`、最大 `10` 回）接続し直します。
 - **復旧時のコールバック（`onServiceRecovered`）**: `ShizukuService` は、`Android17Compat` のキャッシュを無効にし、`BinderSender` のオブザーバーを登録し直し、許可の状態を照合し、有効な `UserAccessPolicy` の範囲で Binder を配り直します。致命的な障害は `ServerSmartLogCollector` に記録されます。
 
 ### 2. アプリ側の監視（`NightDogClient`）
@@ -24,15 +24,15 @@ Yozuku は、特権が必要なプロセスの監視と、特権の要らない�
   1. `BINDER_TRANSACTION_getNightDogStatus`（`10005`）で状態を取得します。
   2. `adb_modules` に残った古い `.installing` の一時フォルダを削除します。
   3. ポリシーが許せば、有効な `service.sh` を実行します（`runEnabledServicesIfAllowed`）。
-  4. モジュールの状態を確認します（`inspectModuleHealth`: `module.prop`、`.sh` の実行権限、スクリプトのサイズ、`logs/service-last.log` の終了コード、WebUI の `index.html`）。
-  5. 待っている自動アップデートを適用するか（`applyPendingAutoUpdatesIfReady`）、確認の頻度が `ON_START` なら `ModuleUpdateScheduler.onServerStarted()` を実行します。
+  4. モジュールの状態を確認します（`inspectModuleHealth`: `module.prop`、スクリプトのサイズ、`logs/service-last.log` の終了コード、WebUI の `index.html`）。`.sh` の実行権限は `markScriptsExecutable()` で付けます。
+  5. 保留していた特権の更新と自動アップデートの処理を済ませるか（`flushPendingPrivilegeUpdates()`）、確認の頻度が `ON_START` なら `ModuleUpdateScheduler.checkUpdates(context, force, onServerStart = true)` を呼びます。
 
-> 注: 上流の英語の文書は 5 の関数を `applyPendingAutoUpdatesIfReady` と `ModuleUpdateScheduler.onServerStarted()` としていますが、r63 のコードにこの 2 つの関数はありません。実際の `NightDogClient` は、Binder を受け取ると `AdbSettings.preProvisionForAutostart()`（自動起動のための ADB の設定の準備）と `flushPendingPrivilegeUpdates()`（サーバーが動いていない間に適用したアップデートについて、保留していた `service.sh` の実行）を呼び、バックグラウンドでの確認が有効なら `runBackgroundCheck(onServerStart = true)`、確認の頻度が `ON_START` なら `ModuleUpdateScheduler.checkUpdates(onServerStart = true)` を呼びます。
+> 注: r64 のコードの `NightDogClient` は、Binder を受け取ると、上の手順のほかに `AdbSettings.preProvisionForAutostart()`（自動起動のための ADB の設定の準備）も呼びます。また、バックグラウンドでの確認が有効なら、`ON_START` の確認の代わりに `runBackgroundCheck(onServerStart = true)` を呼びます。上流の文書にはこの 2 つが書かれていません。
 
 ### 3. アップデートの予約（`ModuleUpdateScheduler`）
 
 - 設定が変わると、`JobInfo`（`JOB_ID = 4200`）を確認の頻度に合わせて設定し直します: `MANUAL`（既定）、`ON_START`、`EVERY_6_HOURS`、`DAILY`、`WEEKLY`。
-- 「Wi-Fi のときだけ」が有効なら `NETWORK_TYPE_UNMETERED`、それ以外は `NETWORK_TYPE_ANY` を条件にします。手動で確認するときは、`ConnectivityManager` でも直接確かめます。
+- 定期的な確認では、「Wi-Fi のときだけ」が有効なら `NETWORK_TYPE_UNMETERED`、それ以外は `NETWORK_TYPE_ANY` を条件にします。`MANUAL` と `ON_START` は `NETWORK_TYPE_NONE` を使います。強制的な確認では、`ConnectivityManager` による直接の確認を行いません。
 - モジュールごとのバージョンの固定（「バージョンを固定」）を守り、バックアップ・インストール・ロールバックの一括処理は、`NightDogClient.applyUpdates()` を通して `AdbModuleManager` に任せます。
 
 ## パラメーターと設定の場所
@@ -42,7 +42,7 @@ Yozuku は、特権が必要なプロセスの監視と、特権の要らない�
 | ハートビートの間隔 | `5 秒` | `ShizukuService` のメインスレッドのハートビートの間隔 |
 | ハートビートのタイムアウト | `60 秒` | プロセスを終了するまでの、止まっているとみなす時間 |
 | 補助の確認の間隔 | `60 秒` | `pingBinder()` による確認の最大の間隔 |
-| 再接続の待ち時間 | `5 秒〜60 秒` | サービスへの再接続に失敗したときの、指数関数的に延びる待ち時間 |
+| 再接続の待ち時間 | `2 秒〜60 秒` | サービスへの再接続に失敗したときの、指数関数的に延びる待ち時間（`2 秒` → `5 秒` → `60 秒`） |
 | 再接続の最大回数 | `10` | この回数を超えると、スターターに起動し直させるためにサーバーを終了します |
 | 安定稼働とみなす時間 | `60 秒` | スターターのクラッシュの回数をリセットする稼働時間 |
 | アップデートの `JobScheduler` の ID | `4200` | `ModuleUpdateJobService` のジョブ ID |

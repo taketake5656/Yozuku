@@ -546,4 +546,9 @@
     <string name="settings_boot_retries_summary">Спроб: %1$d</string>
     <string name="settings_boot_fallback_notification_title">Резервне сповіщення</string>
     <string name="settings_boot_fallback_notification_summary">Показувати підказку перемкнути «Бездротове налагодження», якщо автоматичний пошук не вдався</string>
+    <string name="tv_action_back">Назад</string>
+    <string name="tv_state_on">УВІМК</string>
+    <string name="tv_state_off">ВИМК</string>
+    <string name="tv_app_authorized">Дозволено</string>
+    <string name="tv_app_denied">Заборонено</string>
 </resources>

@@ -66,11 +66,11 @@ Yozuku operates two concurrent Binder wires and routes each client package via `
 | [GitHub Catalog](docs/github-catalog.en.md) | Decentralized `topic:adb-modules` discovery, PAT encryption, install modes, API quotas |
 | [NightDog Architecture](docs/nightdog.en.md) | Server watchdog state machine, `NightDogClient` supervision, `JobScheduler` update checks |
 | [Yozuku Connectors](docs/nightzuku-connectors.en.md) | Local `ContentProvider` (`content://kerneldroid.nightzuku.connector`) for third-party activators |
-| [Android 17 Compatibility](docs/android-17-compatibility.en.md) | Verified hidden API signatures (`IPermissionManager`, `IPackageManager`, `IUserManager`) and `Android17Compat` |
+| [Android 17 GSI & Shizuku audit](docs/android17/README.en.md) | Release history, 16 GSI comparisons, framework and ADB findings, and Discussion #19 review |
 | [Android TV Support](docs/android-tv-support.en.md) | TV Compose architecture, D-pad focus model, and theming |
-| [Wear OS Compatibility](docs/wearos-compatibility.en.md) | Watch manifest flags, Wear Material 3 components, and SDK compatibility |
+| [Wear OS Compatibility](docs/wearos-compatibility.en.md) | Runtime watch detection, Wear Material 3 components, and SDK compatibility |
 | [Wear OS Pairing Guide](docs/wearos-pairing.en.md) | Wireless ADB pairing procedure and troubleshooting matrix for Wear OS 5+ |
-| [ADB Loopback Restriction Memo](docs/adb-loopback-restriction-memo.en.md) | Tracking note on a potential future `adbd` localhost (`127.0.0.1`) restriction and the non-loopback start paths |
+| [ADB Loopback Restriction Memo](docs/adb-loopback-restriction-memo.en.md) | Why plain `adb tcpip` loopback startup is unreliable on Android 17+ |
 
 ## Developer & Build Reference
 
@@ -151,10 +151,11 @@ Run unit tests:
 Licensed under **Apache License 2.0** (`LICENSE`).
 
 - **Launcher assets**: `manager/src/main/res/mipmap*/ic_launcher*.png` may only be used to represent Yozuku.
-- **Package identity**: Derived works must not use the name `Shizuku` or the application ID `moe.shizuku.privileged.api`. This fork uses `kerneldroid.nightzuku`.
+- **Package identity**: The main app uses `kerneldroid.nightzuku`. Official upstream releases also publish a compatibility stub under `moe.shizuku.privileged.api` (this fork does not build it) and optional stealth-ID builds (`com.*`). Derived/unofficial works must not use the name `Shizuku` or that stub application ID.
 
 ## Credits
 
 - [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku) — upstream architecture and protocol.
 - [Razgame](https://github.com/RazGame/Shizuku) — [app list fix](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842).
 - [Porter (d4rken-org)](https://github.com/d4rken-org/porter) — security hardening concepts (package signing verification, config ownership handoff, anti-spoofing permission prompts, wireless ADB/mDNS edge-case analysis), re-implemented natively for Nightzuku.
+- [Dimlos-jp/Dimzuku](https://github.com/Dimlos-jp/Dimzuku) & [BombPerry/Shizuku](https://github.com/BombPerry/Shizuku) — pre-unlock wireless ADB boot startup (`LOCKED_BOOT_COMPLETED` Wi-Fi wait + `adb_wifi_enabled` trigger), loopback `AdbPortScanner`, and port history prioritization (Apache 2.0).
