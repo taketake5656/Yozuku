@@ -1,66 +1,37 @@
-# NightDog ウォッチドッグとバックグラウンドでのモジュールの監視
+# NightDog ウォッチドッグ
 
 **日本語** | [English](nightdog.en.md)
 
-Yozuku は、特権が必要なプロセスの監視と、特権の要らないネットワークでの確認を、2 つのしくみに分けています。
+NightDog は、Yozuku の 2 層からなる任意のウォッチドッグです。
 
-1. **NightDog（`NightDog` と `NightDogClient`）** — 特権で動くサーバーのウォッチドッグ、システムサービスの復旧、モジュールの整合性の確認、`service.sh` の実行、特権が必要なアップデートの一括適用。
-2. **`ModuleUpdateScheduler`（`JobScheduler` / `ModuleUpdateJobService`）** — OS が予約して実行する、ネットワークの条件付きのアップデートの確認（`JOB_ID = 4200`）。ADB や root の権限は不要で、`androidx.work` や `Room` にも依存しません。
+1. **サーバー内のウォッチドッグ（`shizuku_server` の中の `NightDog`）**
+   - **ハートビートの監視:** `ShizukuService` がメインの `Looper` で `5 秒` ごとに `NightDog.beat()` を呼びます。バックグラウンドの `HandlerThread` が、`60 秒` のしきい値で鮮度を確認します。止まっていれば、メインスレッドのスタックトレースをログに残して `shizuku_server` を終了させ、`rust/starter` が起動し直します。
+   - **システムサービスの復旧:** `package`、`activity`、`user`、`appops` と、任意の `permissionmgr` を、`IBinder.linkToDeath` と定期的な `pingBinder()` で監視します。接続に失敗したら、指数バックオフ（`2 秒` → `60 秒`、最大 `10` 回）で再試行します。
+   - **復旧時の処理（`onServiceRecovered`）:** `Android17Compat` のキャッシュを消去し、`BinderSender` のオブザーバーを登録し直し、許可の状態を整合させ、有効な `UserAccessPolicy` に従って Binder を配り直します。致命的な障害はデバッグログに記録します。
+2. **マネージャー側の監視（`:manager` の `NightDogClient`）**
+   - Binder が接続したときにスイッチの状態を `shizuku_server` と同期し、**設定 → 試験運用機能** に動作中の統計（`boundServicesCount`、`totalRebinds`、`beatCount`、`uptimeMs`）を表示します。
+   - **回数を制限した外部からの自動復帰:** NightDog が有効で、サーバーの Binder が予期せず終了した場合（たとえば OOM キラーや `adbd` のリセット。UI や `stop` のインテントによる意図的な停止は**含みません**）、`NightDogClient` は設定した起動方法（root または `DirectBootStartService`）で、回数を制限して起動し直します（間隔 `15 秒`、連続 `3` 回まで）。
+   - [自動化とインテント](automation-and-intents.md)（`nightdog_enable` / `nightdog_disable`）からも切り替えられます。`pause_nightdog=true` の `stop` では自動で一時停止します。
 
-## しくみ
+> **注:** マネージャー側の自動復帰は、Yozuku のマネージャーのプロセスが生きているか、Binder の終了の通知を受け取れる間だけ働きます。Android が `shizuku_server` とマネージャーのアプリの両方を強制的に終了させる場合は、**起動時に開始** か [自動化とインテント](automation-and-intents.md) を使ってください。
 
-### 1. サーバーのウォッチドッグ（`shizuku_server` の中の `NightDog`）
+## 既定値
 
-- **ハートビートの監視**: `ShizukuService` は、メインの `Looper` で `5 秒` ごとに `NightDog.beat()` を呼びます。専用のデーモンの `HandlerThread`（`nightdog`）が、`min(ポーリング間隔, タイムアウトまでの残り時間)` ごとに、`60 秒` のタイムアウトに対して新しさを確認します。止まっていた場合は、メインスレッドのスタックトレースを記録し、`Process.killProcess(Process.myPid())` を呼んで、`rust/starter` にサーバーを起動し直させます。
-- **システムサービスの復旧**: `package`、`activity`、`user`、`appops`、（あれば）`permissionmgr` に `IBinder.linkToDeath` を登録し、補助として `pingBinder()` による定期的な確認も行います。失敗したサービスは、指数関数的に間隔を延ばしながら（`2 秒` → `5 秒` → `60 秒`、最大 `10` 回）接続し直します。
-- **復旧時のコールバック（`onServiceRecovered`）**: `ShizukuService` は、`Android17Compat` のキャッシュを無効にし、`BinderSender` のオブザーバーを登録し直し、許可の状態を照合し、有効な `UserAccessPolicy` の範囲で Binder を配り直します。致命的な障害は `ServerSmartLogCollector` に記録されます。
-
-### 2. アプリ側の監視（`NightDogClient`）
-
-`ShizukuApplication` で、全体の `OnBinderReceivedListener` と `OnBinderDeadListener` のコールバックを受け取ります。
-
-- **Binder が切れたとき**: サーバーの再起動後に `service.sh` がもう一度実行されるように、`AdbModuleManager` のセッションごとのサービス実行の制御をリセットします。
-- **Binder を受け取ったとき**:
-  1. `BINDER_TRANSACTION_getNightDogStatus`（`10005`）で状態を取得します。
-  2. `adb_modules` に残った古い `.installing` の一時フォルダを削除します。
-  3. ポリシーが許せば、有効な `service.sh` を実行します（`runEnabledServicesIfAllowed`）。
-  4. モジュールの状態を確認します（`inspectModuleHealth`: `module.prop`、スクリプトのサイズ、`logs/service-last.log` の終了コード、WebUI の `index.html`）。`.sh` の実行権限は `markScriptsExecutable()` で付けます。
-  5. 保留していた特権の更新と自動アップデートの処理を済ませるか（`flushPendingPrivilegeUpdates()`）、確認の頻度が `ON_START` なら `ModuleUpdateScheduler.checkUpdates(context, force, onServerStart = true)` を呼びます。
-
-> 注: r64 のコードの `NightDogClient` は、Binder を受け取ると、上の手順のほかに `AdbSettings.preProvisionForAutostart()`（自動起動のための ADB の設定の準備）も呼びます。また、バックグラウンドでの確認が有効なら、`ON_START` の確認の代わりに `runBackgroundCheck(onServerStart = true)` を呼びます。上流の文書にはこの 2 つが書かれていません。
-
-### 3. アップデートの予約（`ModuleUpdateScheduler`）
-
-- 設定が変わると、`JobInfo`（`JOB_ID = 4200`）を確認の頻度に合わせて設定し直します: `MANUAL`（既定）、`ON_START`、`EVERY_6_HOURS`、`DAILY`、`WEEKLY`。
-- 定期的な確認では、「Wi-Fi のときだけ」が有効なら `NETWORK_TYPE_UNMETERED`、それ以外は `NETWORK_TYPE_ANY` を条件にします。`MANUAL` と `ON_START` は `NETWORK_TYPE_NONE` を使います。強制的な確認では、`ConnectivityManager` による直接の確認を行いません。
-- モジュールごとのバージョンの固定（「バージョンを固定」）を守り、バックアップ・インストール・ロールバックの一括処理は、`NightDogClient.applyUpdates()` を通して `AdbModuleManager` に任せます。
-
-## パラメーターと設定の場所
-
-| パラメーター | 既定値 | 説明 |
-| :--- | :--- | :--- |
-| ハートビートの間隔 | `5 秒` | `ShizukuService` のメインスレッドのハートビートの間隔 |
-| ハートビートのタイムアウト | `60 秒` | プロセスを終了するまでの、止まっているとみなす時間 |
-| 補助の確認の間隔 | `60 秒` | `pingBinder()` による確認の最大の間隔 |
-| 再接続の待ち時間 | `2 秒〜60 秒` | サービスへの再接続に失敗したときの、指数関数的に延びる待ち時間（`2 秒` → `5 秒` → `60 秒`） |
-| 再接続の最大回数 | `10` | この回数を超えると、スターターに起動し直させるためにサーバーを終了します |
-| 安定稼働とみなす時間 | `60 秒` | スターターのクラッシュの回数をリセットする稼働時間 |
-| アップデートの `JobScheduler` の ID | `4200` | `ModuleUpdateJobService` のジョブ ID |
-| アップデートの確認の頻度の既定値 | `MANUAL` | `MANUAL`、`ON_START`、`6 時間`、`24 時間`、`168 時間` |
-
-| 画面 | 内容 |
+| 項目 | 値 |
 | :--- | :--- |
-| **設定 → 試験運用機能**（`LabFeaturesActivity`、`TvLabMenuScreen`） | NightDog の有効・無効のスイッチと、現在の状態（`boundServices`、`totalRebinds`、`beatCount`、`uptimeMs`） |
-| **設定 → モジュール → アップデートと確認の設定**（`UpdateSettingsScreen`、スマートフォンのみ） | 確認の頻度、自動アップデート、Wi-Fi のときだけ確認、通知、既定のインストール方法、カタログの表示、GitHub トークン |
-| **ADB モジュール**（`ModulesActivity`、スマートフォンのみ） | 手動での確認、**すべて更新**、バックグラウンドでのアクションのスイッチ、モジュールごとの状態・アップデートのバッジ、バージョンの固定 |
+| ハートビートの間隔 | `5 秒` |
+| 停止と判断するまでの時間 | `60 秒` |
+| 予備の `pingBinder()` の確認の間隔 | `60 秒` |
+| 再接続のバックオフ | `2 秒`〜`60 秒`（指数） |
+| 再接続の最大回数 | `10` 回 |
+| スターターのクラッシュの回数のリセット | `60 秒` 安定して動いたとき |
+| マネージャーの自動復帰の間隔 / 上限 | `15 秒` / 連続 `3` 回 |
 
-## 主なソースファイル
+> 注（コードとの対応）: 再接続のバックオフは、コード（`NightDog.kt`）では最初の再試行が `2 秒` 後、その後は `5 秒` を基準に倍々で増え、`60 秒` で頭打ちになります。
+
+## ソースファイル
 
 - `nightdog/src/main/java/rikka/shizuku/nightdog/NightDog.kt`
 - `server/src/main/java/rikka/shizuku/server/ShizukuService.kt`
 - `rust/starter/src/main.rs`
 - `manager/src/main/java/moe/shizuku/manager/nightdog/NightDogClient.kt`
-- `manager/src/main/java/moe/shizuku/manager/module/update/ModuleUpdateScheduler.kt`
-- `manager/src/main/java/moe/shizuku/manager/module/update/UpdateChecker.kt`
-- `manager/src/main/java/moe/shizuku/manager/module/update/ModuleInstaller.kt`
-- `manager/src/main/java/moe/shizuku/manager/module/update/UpdateSettingsScreen.kt`

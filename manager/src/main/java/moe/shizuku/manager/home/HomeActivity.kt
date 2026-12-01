@@ -28,8 +28,6 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.management.ApplicationManagementActivity
 import moe.shizuku.manager.management.appsViewModel
-import moe.shizuku.manager.module.AdbModuleManager
-import moe.shizuku.manager.module.ModulesActivity
 import moe.shizuku.manager.settings.SettingsActivity
 import moe.shizuku.manager.shell.ShellTutorialActivity
 import moe.shizuku.manager.starter.Starter
@@ -53,7 +51,6 @@ abstract class HomeActivity : AppActivity() {
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        AdbModuleManager.resetServiceRunGuard()
         checkServerStatus()
     }
 
@@ -99,10 +96,6 @@ abstract class HomeActivity : AppActivity() {
                             ShizukuSettings.LaunchMethod.ADB
                         }
                     )
-                    try {
-                        AdbModuleManager.runEnabledServicesIfAllowed(applicationContext)
-                    } catch (_: Throwable) {
-                    }
                 }
             }
 
@@ -135,7 +128,6 @@ abstract class HomeActivity : AppActivity() {
                         onSettings = { startActivity(Intent(this@HomeActivity, SettingsActivity::class.java)) },
                         onAbout = { showAboutDialog = true },
                         onStop = { showStopDialog = true },
-                        onModules = { startActivity(Intent(this@HomeActivity, ModulesActivity::class.java)) },
                         onManageApps = { startActivity(Intent(this@HomeActivity, ApplicationManagementActivity::class.java)) },
                         onTerminal = { startActivity(Intent(this@HomeActivity, ShellTutorialActivity::class.java)) },
                         onStartRoot = {
@@ -146,11 +138,16 @@ abstract class HomeActivity : AppActivity() {
                             }
                         },
                         onStartWirelessAdb = {
-                            runWithLocalNetworkAccess {
-                                startWirelessAdb(
-                                    onShowDiscovery = { showAdbDiscoveryDialog = true },
-                                    onShowNotEnabled = { showWadbNotEnabledDialog = true }
-                                )
+                            val tcpPort = EnvironmentUtils.getAdbTcpPort()
+                            if (tcpPort in 1..65535) {
+                                startAndDismiss("127.0.0.1", tcpPort)
+                            } else {
+                                runWithLocalNetworkAccess {
+                                    startWirelessAdb(
+                                        onShowDiscovery = { showAdbDiscoveryDialog = true },
+                                        onShowNotEnabled = { showWadbNotEnabledDialog = true }
+                                    )
+                                }
                             }
                         },
                         onPairWirelessAdb = {
@@ -190,10 +187,15 @@ abstract class HomeActivity : AppActivity() {
                         HomeStopDialog(
                             onDismiss = { showStopDialog = false },
                             onConfirm = {
-                                try {
-                                    Shizuku.exit()
-                                } catch (_: Throwable) {
-                                }
+                                val appCtx = applicationContext
+                                moe.shizuku.manager.nightdog.NightDogClient.markIntentionalStop()
+                                Thread {
+                                    moe.shizuku.manager.adb.AdbSettings.applyOnStopPolicy(appCtx)
+                                    try {
+                                        Shizuku.exit()
+                                    } catch (_: Throwable) {
+                                    }
+                                }.start()
                             }
                         )
                     }
@@ -255,11 +257,16 @@ abstract class HomeActivity : AppActivity() {
                             },
                             onAdb = {
                                 showStartMethodDialog = false
-                                runWithLocalNetworkAccess {
-                                    startWirelessAdb(
-                                        onShowDiscovery = { showAdbDiscoveryDialog = true },
-                                        onShowNotEnabled = { showWadbNotEnabledDialog = true }
-                                    )
+                                val tcpPort = EnvironmentUtils.getAdbTcpPort()
+                                if (tcpPort in 1..65535) {
+                                    startAndDismiss("127.0.0.1", tcpPort)
+                                } else {
+                                    runWithLocalNetworkAccess {
+                                        startWirelessAdb(
+                                            onShowDiscovery = { showAdbDiscoveryDialog = true },
+                                            onShowNotEnabled = { showWadbNotEnabledDialog = true }
+                                        )
+                                    }
                                 }
                             }
                         )

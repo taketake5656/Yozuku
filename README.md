@@ -8,85 +8,46 @@
 
 **Yozuku** は、kerneldroid による **Shizuku** のフォーク [Nightzuku](https://github.com/kerneldroid/Nightzuku) を、日本語化したものです。「Night（夜）」を日本語の「夜（Yo）」に置き換えて、Yozuku という表示名にしています。
 
-Yozuku（`kerneldroid.nightzuku`）は、[Shizuku](https://github.com/RikkaApps/Shizuku) から派生した、Android の特権 Binder プロキシ兼モジュール実行環境です。ADB（`uid=2000`）または root（`uid=0`）の権限で、許可されたクライアントアプリに Android のシステム API を Binder IPC で直接提供します。`su` のシェルを起動するオーバーヘッドがありません。
+Yozuku は、許可したアプリが Binder を通じてシステム API を呼び出せるようにする Android のサービスです。Shizuku をもとにしていて、ADB の権限か、root 化したデバイスでは root の権限で動きます。マネージャーには、スマートフォン・タブレット、Android TV、Wear OS のそれぞれに専用の画面があります。
 
 > [!NOTE]
 > このリポジトリ（[taketake5656/Yozuku](https://github.com/taketake5656/Yozuku)）は [kerneldroid/Nightzuku](https://github.com/kerneldroid/Nightzuku) のフォークで、アプリの日本語化を行っています。アプリの表示名は Yozuku ですが、パッケージ ID は Nightzuku と同じ `kerneldroid.nightzuku` のままです。署名が異なるため、kerneldroid 版の Nightzuku から上書きでインストールすることはできません。先にアンインストールしてください。
 
-> [!NOTE]
-> 上流の開発は [kerneldroid/Nightzuku](https://github.com/kerneldroid/Nightzuku) にまとめられています（`Nightzuku-private` はアーカイブ済み）。Yozuku はマージ後のマニフェストから `moe.shizuku.manager.permission.API_V23` を削除している（`tools:node="remove"`）ため、公式の Shizuku Manager と権限やオーソリティが競合せずに共存できます。
+[ダウンロード](https://github.com/taketake5656/Yozuku/releases) · [ユーザー向け Wiki（上流、英語）](https://github.com/kerneldroid/Nightzuku/wiki) · [リリースの確認](docs/releases.md) · [脆弱性の報告](SECURITY.md)
 
-## アーキテクチャとモジュール
+## はじめに
 
-| モジュール | 言語 | 役割 |
-| :--- | :--- | :--- |
-| `:manager` | Kotlin / Jetpack Compose | Material 3 Expressive の UI（スマートフォン、Android TV、Wear OS）、ADB のペア設定、「セキュリティとアクセス」の設定、ADB モジュールの管理、スマートログの表示 |
-| `:server` | Kotlin | 特権で動く `app_process` の Binder サーバー（`shizuku_server`）、2 系統の IPC、署名の固定、ユーザー・プロファイルの分離（`UserAccessPolicy`）、`Android17Compat` |
-| `:common` | Kotlin | 共通の非公開 API の調査機能（`HiddenApiIntrospector`）、パッケージの署名の検証、ラベルの無害化、`SmartLogEngine` |
-| `:nightdog` | Kotlin | サーバーのハートビートの監視（`NightDog`）と、システムサービスの停止の検知・再接続 |
-| `rust/starter` | Rust | ネイティブのサーバーの監視（`libshizuku.so`）、プロセスの再起動、クラッシュ情報の保存 |
-| `rust/adb-pairing` | Rust | ワイヤレス ADB のペア設定のネイティブライブラリ（`libadb.so`。TLS / SPAKE2 / HKDF / AES-GCM） |
-| `rust/rish` | Rust | Shizuku / Nightzuku の Binder を使う対話型のリモートシェルのクライアント |
+1. 通常版のリリースの APK をダウンロードします。パッケージ ID は `kerneldroid.nightzuku` です。
+2. Android 11 以降のワイヤレスデバッグ、PC からの ADB、または root 化済みのデバイスでは root で、サービスを起動します。
+3. 対応するアプリを開き、アクセスの要求を確認します。許可済みのアプリは、Yozuku の **アプリの管理** で管理します。
 
-## 2 系統の IPC プロトコル
+Yozuku は Android 7.1 以降で動きます。起動の方法はデバイスと Android のバージョンによって異なります。互換性、ペア設定、起動時の自動起動については、[セットアップガイド](https://github.com/kerneldroid/Nightzuku/wiki/Getting-Started)（上流の Wiki、英語）を参照してください。
 
-Yozuku は 2 つの Binder の経路を同時に動かし、`ClientRouting` でクライアントのパッケージごとに振り分けます。
+## 機能
 
-| 経路 | インターフェース／権限 | 特徴 |
-| :--- | :--- | :--- |
-| **ネイティブ** | `kerneldroid.nightzuku.INightService`（`kerneldroid.nightzuku.permission.API`） | 単純な `Parcel` のトランザクション、UID ごとの機能のビットマスク、確認付きの `transactRemote`、1 回で済む `execFast`。サーバー側に `moe.shizuku.api` のスタブは不要 |
-| **従来** | `moe.shizuku.server.IShizukuService`（`moe.shizuku.manager.permission.API_V23`） | 後方互換のある Shizuku の Binder の経路。**設定 → セキュリティとアクセス** でまとめて無効にできます |
+- **アプリのアクセスの制御**: そのセッションだけの許可、すべてのアクセスの一時停止、ユーザーやプロファイルごとのアクセスの設定。
+- **クライアントの互換性**: ネイティブの Nightzuku の Binder API と、従来の Shizuku のインターフェースに対応します。従来のインターフェースは **セキュリティとアクセス** で無効にできます。
+- **自動化とインテント**: カーネルで呼び出し元を確かめる `ContentProvider`（`kerneldroid.nightzuku.control`）と、リプレイ攻撃を防ぐ HMAC-SHA256 のブロードキャスト インテント（アプリごとのスコープ付きの鍵）。[自動化とインテント](docs/automation-and-intents.md) を参照してください。
+- **サービスの診断**: デバッグログと [NightDog](docs/nightdog.md)。NightDog は `shizuku_server` の中で動く任意のウォッチドッグで、止まったスレッドやシステムサービスの Binder を復旧します。
 
-`TransactGuard` は、`transactRemote` の呼び出しを転送する前に、宛先の Binder を確認し、UID ごとの機能のマスクを適用します。
+ADB モジュールと LPE コネクタは、現在の開発版から削除されました。
 
-## セキュリティと分離のモデル
+## スクリーンショット
 
-| 制御 | しくみ | 既定の状態 |
-| :--- | :--- | :--- |
-| **証明書の固定** | SHA-256 による署名証明書の検証（Android 9 以降の `signingCertificateHistory` による鍵のローテーションの履歴にも対応）。マネージャー、クライアント、`UserService` のホストで行います | 常に有効 |
-| **分離されたプロファイルの保護** | `UserAccessPolicy` が、Samsung Knox、セキュアフォルダ（`100–199`）、デュアルメッセンジャー（`95–96`）、Android 15 以降のプライベート スペース、OEM のクローンのプロファイル（`128`、`999`）を判別し、アプリの一覧の取得、一時的な許可リストへの追加、Binder の配布の対象から外します | 有効（ブロック） |
-| **マルチユーザーの範囲** | **設定 → セキュリティとアクセス** で、プロファイルの種類（仕事用プロファイル、ほかのユーザー）ごと、ユーザー ID ごとにアクセスを設定できます（`BINDER_TRANSACTION_getSecurityPolicy` / `setSecurityPolicy` / `getDeviceUsers`） | メインユーザー（`0`）のみ |
-| **Binder の配布範囲** | API を宣言したすべてのクライアントか、許可済みのアプリだけかを選べます（`binderDeliveryMode`） | API を宣言したすべてのアプリ |
-| **アクセスの一時停止** | `accessPaused` で、マネージャー以外からの Binder、シェル、`UserService` のトランザクションをすぐに拒否します | オフ |
-| **権限ダイアログの強化** | `setHideOverlayWindows`、タップの猶予時間、Unicode・双方向テキストを使ったラベルの無害化、UID を共有するパッケージの表示、要求の nonce の有効期間 5 分 | 常に有効 |
-| **スマートログのフィルタ** | 層をまたいでクラッシュ・QPR・スターターのスナップショットを集めるエンジン。OS・HWUI・OEM の logcat の雑音を厳しく取り除きます（`SmartLogEngine.filterProcessLogcat`） | 有効 |
-| **`app_process` のコマンドラインの拡張** | `LargeCommandTransport` と `ArgvTrampoline` が、Linux の `MAX_ARG_STRLEN` による 128 KiB の上限を、`app_process` と `sh -c` について `4 MiB` まで透過的に引き上げます。`getServerDiagnostics`（`maxAppProcessCmdlineBytes`、`supportsExtendedAppProcessCmdline`）で通知します | 有効 |
+<details>
+<summary>スマートフォン、Wear OS、Android TV</summary>
 
-## 対応プラットフォーム
+| スマートフォン | Wear OS | Android TV |
+| :---: | :---: | :---: |
+| <img src="screenshots/phone/main.png" width="175" alt="スマートフォンでの Yozuku のホーム画面"> | <img src="screenshots/wearos/main.png" width="135" alt="Wear OS での Yozuku のホーム画面"> | <img src="screenshots/tv/main.png" width="310" alt="Android TV での Yozuku のホーム画面"> |
 
-| プラットフォーム | UI | ADB モジュールとカタログ | セキュリティとアクセス |
-| :--- | :--- | :--- | :--- |
-| **スマートフォン / タブレット** | Jetpack Compose Material 3 Expressive | 対応（ローカルの ZIP、GitHub カタログ、仮想 HTTPS の WebUI） | 設定に専用の画面あり |
-| **Android TV** | `androidx.tv.material3` | 対象外 | サーバー側で適用 |
-| **Wear OS** | `androidx.wear.compose:compose-material3` | 対象外 | サーバー側で適用 |
+[すべてのスクリーンショット](screenshots)。上流のワークフローがエミュレーターで撮影したもの（英語表示）で、現在のビルドより古いことがあります。
 
-## ドキュメント
+</details>
 
-| ドキュメント | 内容 |
-| :--- | :--- |
-| [ADB モジュール API](docs/adb-modules-api.md) | ZIP の形式、`module.prop` の項目、実行時の環境、`nightzuku-guard`、仮想 HTTPS の WebUI のブリッジ |
-| [ADB モジュール ガイド](docs/adb-modules-guide.md) | 作成の流れ、最小限のモジュールのひな形、アクションとサービスのポリシー、安全のための制限 |
-| [GitHub カタログ](docs/github-catalog.md) | `topic:adb-modules` による分散型の検索、トークンの暗号化、インストール方法、API の利用上限 |
-| [NightDog のしくみ](docs/nightdog.md) | サーバーのウォッチドッグの状態遷移、`NightDogClient` による監視、`JobScheduler` によるアップデートの確認 |
-| [Yozuku コネクタ](docs/nightzuku-connectors.md) | サードパーティの起動用アプリ向けのローカルの `ContentProvider`（`content://kerneldroid.nightzuku.connector`） |
-| [Android 17 の GSI と Shizuku の調査](docs/android17/README.md) | リリースの経緯、16 個の GSI の比較、フレームワークと ADB についての調査結果、Discussion #19 の検証 |
-| [Android TV サポート](docs/android-tv-support.md) | TV 用の Compose の構成、十字キーのフォーカス、テーマ |
-| [Wear OS 互換性](docs/wearos-compatibility.md) | 実行時のウォッチの判定、Wear Material 3 のコンポーネント、SDK の互換性 |
-| [Wear OS ペア設定ガイド](docs/wearos-pairing.md) | Wear OS 5 以降でのワイヤレス ADB のペア設定の手順と、トラブルシューティング |
-| [ADB のループバック制限についてのメモ](docs/adb-loopback-restriction-memo.md) | Android 17 以降で、単純な `adb tcpip` のループバックによる起動が不安定な理由 |
+## ソースからのビルド
 
-## 開発者向けの情報とビルド
-
-### クライアントへの組み込み
-
-- 上流の Shizuku API とサンプル: <https://github.com/RikkaApps/Shizuku-API>
-- ADB のシェルで使える権限は Android のリリースによって異なります。AOSP の `packages/Shell/AndroidManifest.xml` を確認し、実行時に `ShizukuService#getUid` / `checkPermission` で調べてください。
-- Android 9 以降は、リフレクションによる非公開 API の利用が制限されています。必要に応じて、クライアントのプロセスで [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) を使ってください。
-- `transactRemote` を直接呼び出す場合は、トランザクションのコードと引数の並びを、対象のプラットフォームの AIDL 定義と照らし合わせて確認してください。
-
-### ソースからのビルド
-
-ネイティブ部分は Rust で書かれているため、Android SDK・NDK に加えて次のものが必要です。
+JDK 21、Android SDK 37 と Build Tools 37.0.0、Android NDK 29.0.14206865、stable の Rust と `cargo-ndk` を使います。CI で使う SDK のパッケージと Rust のターゲットは、[App ワークフロー](.github/workflows/app.yml) にあります。
 
 - [rustup](https://rustup.rs/)（stable の Rust）。Windows では Visual Studio Build Tools の「C++ によるデスクトップ開発」も必要です
 - Android 向けターゲット: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`
@@ -98,19 +59,16 @@ cd Yozuku
 ./gradlew :manager:assembleDebug
 ```
 
-単体テストの実行:
-
-```sh
-./gradlew :common:testDebugUnitTest :server:testDebugUnitTest
-```
-
-`:manager:assembleDebug` はデバッグ可能なサーバーを含めてパッケージにします。更新したサーバーのバイナリが確実に転送されるように、Android Studio で「Always install with package manager」を有効にしてください。
+- [API と組み込みのガイド](https://github.com/kerneldroid/nightzuku-api)（英語）
+- [自動化とインテント](docs/automation-and-intents.md)
+- [Android 17 の互換性の調査](docs/android17/README.md)
+- [単体テストのワークフロー](.github/workflows/unit-tests.yml)
 
 ### リリース版のビルド（GitHub Actions）
 
 `.github/workflows/release.yml` で、署名済みのリリース版をビルドできます。署名にはリポジトリの Secrets（`KEYSTORE`、`KEYSTORE_PASSWORD`、`KEYSTORE_ALIAS`、`KEYSTORE_ALIAS_PASSWORD`）を使用します。Secrets が未設定の場合はビルドが失敗します。
 
-ワークフローは、次の 2 つの APK をビルドします（どちらも同じ鍵で署名します）。
+ワークフローは、次の 2 つの APK をビルドします（どちらも同じ鍵で署名します）。あわせて、ビルドの来歴の証明（attestation）を作り、その束（`nightzuku-provenance.sigstore.json`）も添付します。確認のしかたは [リリースの確認](docs/releases.md) を参照してください。
 
 - `nightzuku-<タグ>-release.apk`: 通常版（パッケージ ID `kerneldroid.nightzuku`）
 - `nightzuku-<タグ>-stealth-<パッケージ ID>.apk`: ステルス版。パッケージ ID をビルドのたびにランダムな値（`com.xxxxxxxx.xxxxxxxx` の形）にしたもので、手動実行のときは入力欄 `stealth_id` で固定の値を指定することもできます。プロバイダのオーソリティ（`kerneldroid.nightzuku.*`）は通常版と同じなので、通常版と同時にはインストールできません
@@ -126,59 +84,14 @@ cd Yozuku
 
 - **ビルドだけ行う**: GitHub の Actions タブで「Release」ワークフローを選び、「Run workflow」から手動で実行します。APK は実行結果の Artifacts からダウンロードできます。デバッグ版だけが必要な場合は「App」ワークフローを使います。
 
-## スクリーンショット
+## ライセンス
 
-<details>
-  <summary>スクリーンショット（エミュレーターで自動撮影）</summary>
-  <br/>
-
-  > [!NOTE]
-  > これらのスクリーンショットは、[`.github/workflows/screenshots.yml`](.github/workflows/screenshots.yml) が Android 17、Wear OS 7、Android TV 16 のエミュレーターで自動で撮影したものです（英語表示）。`HEAD` より少し古いことがあります。
-
-  ### スマートフォン
-  <table>
-    <tr>
-      <td align="center"><img src="screenshots/phone/main.png" width="300" /><br/><b>メイン</b></td>
-      <td align="center"><img src="screenshots/phone/apps.png" width="300" /><br/><b>許可済みアプリ</b></td>
-    </tr>
-    <tr>
-      <td align="center"><img src="screenshots/phone/modules.png" width="300" /><br/><b>ADB モジュール</b></td>
-      <td align="center"><img src="screenshots/phone/module-webui.png" width="300" /><br/><b>モジュール WebUI</b></td>
-    </tr>
-    <tr>
-      <td colspan="2" align="center"><img src="screenshots/phone/settings.png" width="300" /><br/><b>設定</b></td>
-    </tr>
-  </table>
-
-  ### Wear OS
-  <table>
-    <tr>
-      <td align="center"><img src="screenshots/wearos/main.png" width="200" /><br/><b>メイン</b></td>
-      <td align="center"><img src="screenshots/wearos/settings.png" width="200" /><br/><b>設定</b></td>
-    </tr>
-  </table>
-
-  ### Android TV
-  <table>
-    <tr>
-      <td colspan="2" align="center"><img src="screenshots/tv/main.png" width="500" /><br/><b>メイン</b></td>
-    </tr>
-    <tr>
-      <td colspan="2" align="center"><img src="screenshots/tv/settings.png" width="400" /><br/><b>設定</b></td>
-    </tr>
-  </table>
-</details>
-
-## ライセンスと名称の制限
-
-**Apache License 2.0**（`LICENSE`）で公開しています。
-
-- **ランチャーのアイコン**: `manager/src/main/res/mipmap*/ic_launcher*.png` は、Yozuku を表す目的にのみ使用できます。
-- **パッケージの名称と ID**: アプリ本体は `kerneldroid.nightzuku` を使っています。上流の公式リリースでは、`moe.shizuku.privileged.api` の互換スタブ（このフォークではビルドしません）と、任意で使うステルス ID 版（`com.*`）も公開しています。派生版や非公式版では、`Shizuku` という名前や、このスタブのアプリケーション ID を使用できません。
+[Apache License 2.0](LICENSE) で公開しています。ランチャーのアイコンは、Yozuku を表す目的にのみ使用できます。派生版は独自のブランドを使い、Shizuku という名前と、互換スタブの ID `moe.shizuku.privileged.api` を使わないでください（このフォークでは互換スタブをビルドしません）。
 
 ## クレジット
 
-- [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku) — 上流のアーキテクチャとプロトコル
-- [Razgame](https://github.com/RazGame/Shizuku) — [アプリ一覧の修正](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
-- [Porter（d4rken-org）](https://github.com/d4rken-org/porter) — セキュリティ強化のアイデア（パッケージの署名の検証、設定ファイルの所有権の受け渡し、権限の要求のなりすまし対策、ワイヤレス ADB／mDNS の境界条件の分析）。Nightzuku 向けに独自に作り直しています
-- [Dimlos-jp/Dimzuku](https://github.com/Dimlos-jp/Dimzuku) と [BombPerry/Shizuku](https://github.com/BombPerry/Shizuku) — ロック解除前のワイヤレス ADB による起動時の自動起動（`LOCKED_BOOT_COMPLETED` で Wi-Fi を待ち、`adb_wifi_enabled` で起動）、ループバックの `AdbPortScanner`、ポートの履歴による優先順位付け（Apache 2.0）
+- **RikkaApps/Shizuku** — 上流のアーキテクチャと Binder のプロトコル。[上流のプロジェクト](https://github.com/RikkaApps/Shizuku)
+- **Razgame** — アプリ一覧の修正。[フォーク](https://github.com/Razgame/Shizuku) · [Nightzuku のコミット](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
+- **Porter（d4rken-org）** — 署名の検証、設定ファイルの所有権、より安全な権限の要求、ワイヤレス ADB の検出についてのアイデア。[Porter](https://github.com/d4rken-org/porter)
+- **Dimzuku と BombPerry の Shizuku のフォーク** — ロック解除前のワイヤレス ADB による起動、ループバックのスキャン、ポートの履歴についてのアイデア。[Dimzuku](https://github.com/Dimlos-jp/Dimzuku) · [BombPerry のフォーク](https://github.com/BombPerry/Shizuku)
+- **thedjchi** — Nightzuku に取り入れられた機能のアイデア。[GitHub](https://github.com/thedjchi)

@@ -9,26 +9,30 @@ import android.provider.Settings
 import android.util.Log
 import kerneldroid.nightzuku.api.NightClient
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
+
 /**
  * Manages the global debug settings needed for wireless ADB startup.
  *
  * Platform behavior split:
  * - Android 11–16 (API 30–36): `WRITE_SECURE_SETTINGS` (granted once by the Nightzuku server)
- *   is sufficient to write `adb_enabled`, `adb_wifi_enabled`, and `adb_allowed_connection_time`.
- * - Android 17+ (API 37, verified against Canary ZP11.261016.008):
- *   1. `SettingsProvider` requires `MANAGE_DEBUGGING` (`signature|privileged`) for writes.
- *   2. Both `ADB_ENABLED` and `ADB_WIFI_ENABLED` are annotated `@Readable(redactedValue = "0")`
- *      in `android/provider/Settings.java`, so `Settings.Global.getInt()` always returns `0` to
- *      normal apps even when wireless debugging is active.
+ *   is sufficient to read and write `adb_enabled`, `adb_wifi_enabled`, and `adb_allowed_connection_time`.
+ * - Android 17+ (API 37, audited across 16 AOSP GSI images in `docs/android17/README.md`):
+ *   1. `SettingsProvider.mutateGlobalSetting` checks `WRITE_SECURE_SETTINGS` for Global writes
+ *      (while `MANAGE_DEBUGGING` gates privileged `AdbService` Binder calls).
+ *   2. Both `ADB_ENABLED` and `ADB_WIFI_ENABLED` are redacted to `"0"` for ordinary callers on
+ *      QPR1/QPR3 builds, so `Settings.Global.getInt()` is unreliable as a daemon state check.
  *   3. Native ADB Wi-Fi 2.0 automatically re-enables `adbd` on trusted Wi-Fi networks, so boot
- *      startup must defer directly to mDNS discovery instead of gating on redacted reads.
+ *      startup defers directly to mDNS/loopback discovery instead of gating on redacted reads.
  */
 object AdbSettings {
 
     enum class BootPrepareResult {
         /** Settings are confirmed enabled on API 30–36. */
         ENABLED,
-        /** Android 17+ redacts reads and restricts writes; proceed directly to mDNS discovery. */
+        /** Android 17+ redacts reads; proceed directly to mDNS/loopback discovery. */
         REDACTION_DEFER_TO_MDNS,
         /** Settings could not be enabled on API 30–36. */
         UNAVAILABLE
@@ -38,6 +42,43 @@ object AdbSettings {
     private const val API_ANDROID_17 = 37
     private const val KEY_WIFI_ADB = "adb_wifi_enabled"
     private const val KEY_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"
+
+    private val sessionLock = Any()
+    private val activeStartSessions = AtomicInteger(0)
+    @Volatile
+    private var sessionIdleDeferred: CompletableDeferred<Unit>? = null
+
+    /**
+     * Marks an active Wireless ADB start/tcpip session so post-start `adb_wifi_enabled = 0`
+     * waits until `tcpip:<port>` finishes before tearing down Wireless Debugging.
+     */
+    @JvmStatic
+    fun beginAdbStartSession() {
+        synchronized(sessionLock) {
+            if (activeStartSessions.incrementAndGet() == 1) {
+                sessionIdleDeferred = CompletableDeferred()
+            }
+        }
+    }
+
+    @JvmStatic
+    fun endAdbStartSession() {
+        synchronized(sessionLock) {
+            val remaining = activeStartSessions.decrementAndGet().coerceAtLeast(0)
+            if (remaining == 0) {
+                activeStartSessions.set(0)
+                sessionIdleDeferred?.complete(Unit)
+                sessionIdleDeferred = null
+            }
+        }
+    }
+
+    suspend fun awaitAdbStartSessionIdle(timeoutMs: Long = 6_000L) {
+        val deferred = synchronized(sessionLock) {
+            if (activeStartSessions.get() > 0) sessionIdleDeferred else null
+        } ?: return
+        withTimeoutOrNull(timeoutMs) { deferred.await() }
+    }
 
     /**
      * Keys written as integers in order: `adb_enabled` is written best-effort before
@@ -85,9 +126,10 @@ object AdbSettings {
 
     /**
      * Pre-provisions persistent ADB settings while the Nightzuku server is alive (UID 2000 shell
-     * holds MANAGE_DEBUGGING):
+     * or UID 0 root):
      * 1. Sets `adb_allowed_connection_time = 0` so paired TLS/RSA keys never expire after 7 days.
-     * 2. On Android 11–16, ensures `WRITE_SECURE_SETTINGS` is granted to the manager package.
+     * 2. Ensures `WRITE_SECURE_SETTINGS` is granted to the manager package (including Android 17+,
+     *    where `SettingsProvider.mutateGlobalSetting` still enforces `WRITE_SECURE_SETTINGS`).
      */
     @JvmStatic
     fun preProvisionForAutostart(
@@ -102,8 +144,7 @@ object AdbSettings {
             listOf(KEY_ALLOWED_CONNECTION_TIME to ALLOWED_CONNECTION_TIME.toString())
         )
 
-        if (sdkInt < API_ANDROID_17 &&
-            context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) !=
+        if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             runCatching {
@@ -185,6 +226,55 @@ object AdbSettings {
 
     fun isWirelessAdbEnabled(resolver: ContentResolver): Boolean =
         readInt(resolver, KEY_WIFI_ADB) == 1
+
+    /**
+     * Disables Wireless debugging (`adb_wifi_enabled = 0`) after startup.
+     * Uses `shizuku_server` (which holds `MANAGE_DEBUGGING`, required on Android 17+) first,
+     * falling back to direct `Settings.Global.putInt` on Android 11–16 when `WRITE_SECURE_SETTINGS`
+     * is granted.
+     */
+    @JvmStatic
+    fun disableWirelessAdb(context: Context): Boolean {
+        return writeGlobalInt(context, KEY_WIFI_ADB, 0)
+    }
+
+    /**
+     * Disables USB debugging (`adb_enabled = 0`).
+     * Must be invoked before `Shizuku.exit()` so `shizuku_server` can execute the write on
+     * Android 17+ where `MANAGE_DEBUGGING` is required.
+     */
+    @JvmStatic
+    fun disableUsbAdb(context: Context): Boolean {
+        return writeGlobalInt(context, Settings.Global.ADB_ENABLED, 0)
+    }
+
+    /**
+     * Applies configured ADB cleanup actions immediately before stopping the server.
+     */
+    @JvmStatic
+    fun applyOnStopPolicy(context: Context?) {
+        val ctx = context ?: return
+        if (moe.shizuku.manager.ShizukuSettings.isDisableUsbAdbOnStopEnabled()) {
+            runCatching { disableUsbAdb(ctx) }
+                .onFailure { Log.w(TAG, "Failed to disable USB debugging on stop", it) }
+        }
+    }
+
+    private fun writeGlobalInt(context: Context, key: String, value: Int): Boolean {
+        if (NightClient.pingBinder() && writeThroughServer(listOf(key to value.toString()))) {
+            return true
+        }
+        val directAllowed = context.checkSelfPermission(
+            Manifest.permission.WRITE_SECURE_SETTINGS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (directAllowed) {
+            return runCatching {
+                Settings.Global.putInt(context.contentResolver, key, value)
+                true
+            }.getOrDefault(false)
+        }
+        return false
+    }
 
     /**
      * Runs `settings put global <key> <value>` through the Nightzuku server.

@@ -39,8 +39,10 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
@@ -52,7 +54,6 @@ import moe.shizuku.manager.adb.AdbPortHistory
 import moe.shizuku.manager.adb.AdbPortScanner
 import moe.shizuku.manager.adb.AdbSettings
 import moe.shizuku.manager.adb.PreferenceAdbKeyStore
-import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.receiver.AdbBootStartScheduler
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -97,16 +98,24 @@ class DirectBootStartService : Service() {
         }
 
         val requestedBootCount = intent?.getIntExtra(EXTRA_BOOT_COUNT, -1) ?: -1
-        val bootCount = if (requestedBootCount != -1) requestedBootCount else currentBootCount()
+        val manualControl = intent?.getBooleanExtra(EXTRA_MANUAL_CONTROL, false) ?: false
+        val forcedLaunchMode = intent?.getIntExtra(EXTRA_LAUNCH_MODE, LaunchMethod.UNKNOWN) ?: LaunchMethod.UNKNOWN
+        val bootCount = if (manualControl) {
+            -1
+        } else if (requestedBootCount != -1) {
+            requestedBootCount
+        } else {
+            currentBootCount()
+        }
         running = true
         runJob = scope.launch {
             try {
-                runStart(bootCount)
+                runStart(bootCount, manualControl, forcedLaunchMode)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 Log.w(TAG, "DirectBootStartService run failed", t)
-                handOffAfterFailure(bootCount)
+                handOffAfterFailure(bootCount, manualControl, forcedLaunchMode)
             } finally {
                 running = false
                 stopSelf()
@@ -125,46 +134,50 @@ class DirectBootStartService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), fgsType)
     }
 
-    private suspend fun runStart(bootCount: Int) {
-        if (!ShizukuSettings.isStartOnBootEnabled()) {
+    private suspend fun runStart(
+        bootCount: Int,
+        manualControl: Boolean = false,
+        forcedLaunchMode: Int = LaunchMethod.UNKNOWN
+    ) {
+        if (!manualControl && !ShizukuSettings.isStartOnBootEnabled()) {
             return
         }
 
-        if (bootCount != -1 && ShizukuSettings.getLastHandledBootCount() == bootCount) {
-            if (EnvironmentUtils.isUserUnlocked(this)) {
-                NightDogClient.onUserUnlocked(applicationContext)
-            }
+        if (!manualControl && bootCount != -1 && ShizukuSettings.getLastHandledBootCount() == bootCount) {
             return
         }
 
         val unlocked = EnvironmentUtils.isUserUnlocked(this)
         if (unlocked) {
-            val sentThisBoot = bootCount != -1 && ShizukuSettings.getLastBootStartSentCount() == bootCount
+            val sentThisBoot = !manualControl && bootCount != -1 && ShizukuSettings.getLastBootStartSentCount() == bootCount
             val waitMs = if (sentThisBoot) ALREADY_RUNNING_WAIT_MS else QUICK_RUNNING_CHECK_MS
             if (waitForBinder(waitMs)) {
                 Log.i(TAG, "Server already running on unlock (bootCount=$bootCount)")
-                markBootHandled(bootCount)
-                NightDogClient.onUserUnlocked(applicationContext)
+                if (!manualControl) markBootHandled(bootCount)
                 return
             }
         } else if (Shizuku.pingBinder()) {
             Log.i(TAG, "Server binder already alive while locked (bootCount=$bootCount)")
-            if (bootCount != -1) {
+            if (!manualControl && bootCount != -1) {
                 ShizukuSettings.setLastBootStartSentCount(bootCount)
                 ShizukuSettings.setLastHandledBootCount(bootCount)
             }
             return
         }
 
-        val launchMode = ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+        val launchMode = if (forcedLaunchMode != LaunchMethod.UNKNOWN) {
+            forcedLaunchMode
+        } else {
+            ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+        }
         val sent = when (launchMode) {
             LaunchMethod.ROOT -> startWithRoot()
             LaunchMethod.ADB -> startWithAdb()
             else -> false
         }
         if (!sent) {
-            if (EnvironmentUtils.isUserUnlocked(this) && !Shizuku.pingBinder()) {
-                AdbBootStartScheduler.schedule(applicationContext, bootCount)
+            if (EnvironmentUtils.isUserUnlocked(this) && !Shizuku.pingBinder() && launchMode == LaunchMethod.ADB) {
+                AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl)
             }
             return
         }
@@ -179,9 +192,6 @@ class DirectBootStartService : Service() {
                 if (bootCount != -1) {
                     ShizukuSettings.setLastHandledBootCount(bootCount)
                 }
-                if (EnvironmentUtils.isUserUnlocked(this)) {
-                    NightDogClient.onUserUnlocked(applicationContext)
-                }
                 return
             }
             if (!EnvironmentUtils.isUserUnlocked(this)) {
@@ -194,7 +204,6 @@ class DirectBootStartService : Service() {
         if (waitForBinder(UNLOCKED_CONFIRM_MS)) {
             Log.i(TAG, "Server binder confirmed after start (bootCount=$bootCount)")
             markBootHandled(bootCount)
-            NightDogClient.onUserUnlocked(applicationContext)
         } else {
             throw IllegalStateException("Server binder did not arrive within ${UNLOCKED_CONFIRM_MS}ms")
         }
@@ -411,10 +420,29 @@ class DirectBootStartService : Service() {
             it.adbPublicKey
         }
 
-    private fun connectAndRunStarter(host: String, port: Int, key: AdbKey, requireTls: Boolean) {
-        AdbClient(host, port, key, requireTls = requireTls).use { client ->
-            client.connect()
-            client.shellCommand(Starter.internalCommand, null)
+    private suspend fun connectAndRunStarter(host: String, port: Int, key: AdbKey, requireTls: Boolean) {
+        AdbSettings.beginAdbStartSession()
+        try {
+            AdbClient(host, port, key, requireTls = requireTls).use { client ->
+                val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                    if (cause != null) {
+                        runCatching { client.close() }
+                    }
+                }
+                try {
+                    client.connect()
+                    client.shellCommand(Starter.internalCommand, null)
+                    if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
+                        val targetPort = ShizukuSettings.getAdbTcpPort()
+                        runCatching { client.enableTcpIp(targetPort) }
+                            .onFailure { Log.w(TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                    }
+                } finally {
+                    cancelHandle.dispose()
+                }
+            }
+        } finally {
+            AdbSettings.endAdbStartSession()
         }
     }
 
@@ -486,17 +514,29 @@ class DirectBootStartService : Service() {
         return Shizuku.pingBinder()
     }
 
-    private suspend fun handOffAfterFailure(bootCount: Int) {
+    private suspend fun handOffAfterFailure(
+        bootCount: Int,
+        manualControl: Boolean = false,
+        forcedLaunchMode: Int = LaunchMethod.UNKNOWN
+    ) {
         if (!EnvironmentUtils.isUserUnlocked(this)) {
             Log.d(TAG, "Pre-unlock boot attempt failed; BOOT_COMPLETED will handle unlocked retry")
             return
         }
-        if (waitForBinder(QUICK_RUNNING_CHECK_MS)) {
-            markBootHandled(bootCount)
-            NightDogClient.onUserUnlocked(applicationContext)
+        val effectiveMode = if (forcedLaunchMode != LaunchMethod.UNKNOWN) {
+            forcedLaunchMode
+        } else {
+            ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+        }
+        if (effectiveMode != LaunchMethod.ADB) {
+            Log.d(TAG, "Skipping ADB scheduler handoff after non-ADB failure (mode=$effectiveMode)")
             return
         }
-        AdbBootStartScheduler.schedule(applicationContext, bootCount)
+        if (waitForBinder(QUICK_RUNNING_CHECK_MS)) {
+            if (!manualControl) markBootHandled(bootCount)
+            return
+        }
+        AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl)
     }
 
     private fun markBootHandled(bootCount: Int) {
@@ -541,6 +581,8 @@ class DirectBootStartService : Service() {
         private const val CHANNEL_ID = "direct_boot_start"
         private const val NOTIFICATION_ID = 4212
         private const val EXTRA_BOOT_COUNT = "boot_count"
+        private const val EXTRA_MANUAL_CONTROL = "manual_control"
+        private const val EXTRA_LAUNCH_MODE = "launch_mode"
         private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
 
         private const val WIFI_WAIT_MS = 90_000L
@@ -565,10 +607,27 @@ class DirectBootStartService : Service() {
         fun isRunning(): Boolean = running
 
         @JvmStatic
-        fun start(context: Context, bootCount: Int = -1): Boolean {
+        @JvmOverloads
+        fun startManual(context: Context, forceLaunchMode: Int = LaunchMethod.UNKNOWN): Boolean =
+            start(context, bootCount = -1, manualControl = true, forceLaunchMode = forceLaunchMode)
+
+        @JvmStatic
+        @JvmOverloads
+        fun start(
+            context: Context,
+            bootCount: Int = -1,
+            manualControl: Boolean = false,
+            forceLaunchMode: Int = LaunchMethod.UNKNOWN
+        ): Boolean {
             val appCtx = context.applicationContext ?: context
             val intent = Intent(appCtx, DirectBootStartService::class.java).apply {
                 putExtra(EXTRA_BOOT_COUNT, bootCount)
+                if (manualControl) {
+                    putExtra(EXTRA_MANUAL_CONTROL, true)
+                }
+                if (forceLaunchMode != LaunchMethod.UNKNOWN) {
+                    putExtra(EXTRA_LAUNCH_MODE, forceLaunchMode)
+                }
             }
             return runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -578,7 +637,7 @@ class DirectBootStartService : Service() {
                 }
                 true
             }.onFailure { t ->
-                Log.w(TAG, "Failed to start DirectBootStartService (bootCount=$bootCount)", t)
+                Log.w(TAG, "Failed to start DirectBootStartService (bootCount=$bootCount, manual=$manualControl, mode=$forceLaunchMode)", t)
             }.getOrDefault(false)
         }
     }

@@ -16,7 +16,7 @@
 
 ## Shizuku と Yozuku についての主な結果
 
-## どの変更がどの症状の原因か
+### 症状と変更の対応
 
 | 症状 | 調べたイメージで最初に確認できたもの | 根拠からわかること |
 | --- | --- | --- |
@@ -71,8 +71,6 @@
 - `framework-res.apk` は、すべてのイメージで `ACCESS_LOCAL_NETWORK` を dangerous（危険）な権限として宣言しています。API 37 をターゲットにするアプリへの、ドキュメントにある制限は、mDNS の結果が得られないことや LAN のソケットの失敗について、別の説明になります。Nightzuku のリビジョン `5668e79` は API 37 をターゲットにし、この権限を宣言して、mDNS の経路で確認しています。[権限のガイド](https://developer.android.com/privacy-and-security/local-network-permission) · [上流 Nightzuku の検出のコード](https://github.com/kerneldroid/Nightzuku/blob/5668e79acc841c5446e3deaa1c57f2b65e67c5bf/manager/src/main/java/moe/shizuku/manager/adb/AdbMdns.kt)
 
 ## Android 17 のリリースの時系列と公表された変更
-
-## リリースの時系列
 
 ベータ版の日付とデバイスのビルド ID は、Google のリリースノートによります。安定版の行の日付は、かっこの中にその出典を示しています。GSI のビルド ID は、`out/android17-gsi/catalog.tsv` のアーカイブの名前によります。**Local** は `out/android17-gsi/images/` に完全な ZIP があるもの、**Partial** はダウンロードが途中のもの、**Catalog** は URL を記録しているだけで完全な手元のコピーがないものです。ビルドの一覧には、調べた 16 個のイメージについて、直接の URL、公表されている SHA-256 のチェックサム、Google の数字のビルド ID を載せています。[ビルドの一覧](gsi-builds.tsv)
 
