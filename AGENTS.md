@@ -2,6 +2,8 @@
 
 Engineering guidelines for contributors and coding agents working on Nightzuku.
 
+> **Note for this fork (taketake5656/Yozuku):** This file is kept as written upstream to avoid merge conflicts. When working in this fork, the local `CLAUDE.md` (the fork maintainer's project instructions) takes precedence over this file wherever they differ — for example, branching (this fork has no `dev` branch; work on a feature branch and fast-forward `main`), the Japanese localization policy, the display name Yozuku, and the release process.
+
 ## 1. Repository & Branching
 
 - **Working branch:** Always work on `dev`. Never commit or push directly to `main`.
