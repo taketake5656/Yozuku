@@ -5,6 +5,8 @@
 
 package moe.shizuku.manager.adb
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.app.AppOpsManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
@@ -57,6 +59,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.Card as WearCard
+import androidx.wear.compose.material3.EdgeButton as WearEdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.CardDefaults as WearCardDefaults
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Text as WearText
@@ -93,24 +100,42 @@ class AdbPairingTutorialActivity : AppActivity() {
 
             if (isWatch) {
                 moe.shizuku.manager.ui.compose.WearShizukuTheme {
-                    moe.shizuku.manager.ui.compose.WearScreenScaffold { state ->
+                    val transformationSpec = rememberTransformationSpec()
+                    moe.shizuku.manager.ui.compose.WearScreenScaffold(
+                        edgeButton = if (notificationEnabled) {
+                            {
+                                WearEdgeButton(
+                                    onClick = { finish() },
+                                    buttonSize = EdgeButtonSize.Small
+                                ) {
+                                    WearText(stringResource(android.R.string.ok))
+                                }
+                            }
+                        } else null
+                    ) { state, contentPadding ->
                         androidx.wear.compose.foundation.lazy.TransformingLazyColumn(
                             state = state,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 32.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = contentPadding,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             item {
                                 moe.shizuku.manager.ui.compose.WearScreenTitle(
                                     icon = Icons.Rounded.Usb,
-                                    title = stringResource(R.string.adb_pairing_tutorial_title)
+                                    title = stringResource(R.string.adb_pairing_tutorial_title),
+                                    modifier = Modifier.transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec)
                                 )
                             }
                             if (notificationEnabled) {
                                 item {
                                     WearCard(
                                         onClick = {},
-                                        modifier = Modifier.fillMaxWidth()
+                                        enabled = false,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .transformedHeight(this, transformationSpec),
+                                        transformation = SurfaceTransformation(transformationSpec)
                                     ) {
                                         WearText(
                                             text = stringResource(R.string.adb_pairing_tutorial_content_notification),
@@ -118,27 +143,13 @@ class AdbPairingTutorialActivity : AppActivity() {
                                         )
                                     }
                                 }
-                            } else {
-                                item {
-                                    WearCard(
-                                        onClick = ::openNotificationSettings,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = WearCardDefaults.cardColors(
-                                            containerColor = WearMaterialTheme.colorScheme.errorContainer
-                                        )
-                                    ) {
-                                        WearText(
-                                            text = stringResource(R.string.adb_pairing_tutorial_content_notification_blocked),
-                                            style = WearMaterialTheme.typography.bodyMedium
-                                        )
-                                    }
-                                }
-                            }
-                            if (notificationEnabled) {
                                 item {
                                     WearCard(
                                         onClick = ::openDeveloperOptions,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .transformedHeight(this, transformationSpec),
+                                        transformation = SurfaceTransformation(transformationSpec)
                                     ) {
                                         Column {
                                             WearText(
@@ -156,7 +167,11 @@ class AdbPairingTutorialActivity : AppActivity() {
                                 item {
                                     WearCard(
                                         onClick = {},
-                                        modifier = Modifier.fillMaxWidth()
+                                        enabled = false,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .transformedHeight(this, transformationSpec),
+                                        transformation = SurfaceTransformation(transformationSpec)
                                     ) {
                                         WearText(
                                             text = "2. " + stringResource(R.string.adb_pairing_tutorial_content_enter_pairing_code),
@@ -164,12 +179,23 @@ class AdbPairingTutorialActivity : AppActivity() {
                                         )
                                     }
                                 }
+                            } else {
                                 item {
-                                    WearButton(
-                                        onClick = { finish() },
-                                        modifier = Modifier.fillMaxWidth()
+                                    WearCard(
+                                        onClick = ::openNotificationSettings,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .transformedHeight(this, transformationSpec),
+                                        transformation = SurfaceTransformation(transformationSpec),
+                                        colors = WearCardDefaults.cardColors(
+                                            containerColor = WearMaterialTheme.colorScheme.errorContainer,
+                                            contentColor = WearMaterialTheme.colorScheme.onErrorContainer
+                                        )
                                     ) {
-                                        WearText(stringResource(android.R.string.ok))
+                                        WearText(
+                                            text = stringResource(R.string.adb_pairing_tutorial_content_notification_blocked),
+                                            style = WearMaterialTheme.typography.bodyMedium
+                                        )
                                     }
                                 }
                             }
@@ -206,7 +232,8 @@ class AdbPairingTutorialActivity : AppActivity() {
         intent.putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
         try {
             startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            LOGGER.w("Developer options activity not found", e)
         }
     }
 
@@ -215,7 +242,8 @@ class AdbPairingTutorialActivity : AppActivity() {
         intent.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         try {
             startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            LOGGER.w("Notification settings activity not found", e)
         }
     }
 

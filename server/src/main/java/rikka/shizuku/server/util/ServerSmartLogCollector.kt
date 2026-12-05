@@ -5,10 +5,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import java.io.File
+import java.util.concurrent.CancellationException
 import kerneldroid.nightzuku.util.HiddenApiIntrospector
 import kerneldroid.nightzuku.util.SmartLogEngine
 import kerneldroid.nightzuku.util.SmartLogEngine.SmartLogSnapshot
 import rikka.hidden.compat.ActivityManagerApis
+import rikka.shizuku.server.ManagerIdentity
 
 /**
  * Server-side Smart Log aggregator and QPR compatibility diagnostic recorder inside `shizuku_server`.
@@ -16,12 +18,12 @@ import rikka.hidden.compat.ActivityManagerApis
  * Responsibilities:
  * 1. Immediately lifts ART hidden API restrictions (`HiddenApiIntrospector.exemptHiddenApis()`)
  *    inside `shizuku_server` (`app_process`) so blacklisted framework methods are visible to reflection.
- * 2. Captures uncaught server exceptions before process termination, persists them to all SELinux-compliant
- *    spools, and pushes them directly to `ShizukuManagerProvider` (`pushSmartLog`) so the Manager
+ * 2. Captures uncaught server exceptions before process termination, persists them in a private spool,
+ *    and pushes them directly to `ShizukuManagerProvider` (`pushSmartLog`) so the Manager
  *    receives the crash snapshot even if `shizuku_server` dies fatally during external ADB/boot launch.
  * 3. Captures Android 16/17 QPR4+ hidden API reflection failures from [Android17Compat],
  *    [UsersCompat], and `InstalledPackagesCompat` along with live AIDL method dumps.
- * 4. Ingests native `rust/starter` crash/error snapshots from spool files.
+ * 4. Ingests native `rust/starter` crash/error snapshots from the same private spool.
  * 5. Serves accumulated snapshots and a live QPR compatibility probe to the Nightzuku Manager
  *    over Binder (`BINDER_TRANSACTION_getSmartLogs`).
  */
@@ -30,14 +32,7 @@ object ServerSmartLogCollector {
     private val LOGGER = Logger("ServerSmartLog")
     private val lock = Any()
     private val snapshots = ArrayList<SmartLogSnapshot>()
-
-    private fun currentSpoolFiles(): List<File> = listOf(
-        File(SmartLogEngine.SPOOL_TMP_PATH),
-        File(SmartLogEngine.SPOOL_SHELL_PATH),
-        File(SmartLogEngine.spoolExtEmulatedPath()),
-        File(SmartLogEngine.spoolAppDeCachePath()),
-        File(SmartLogEngine.spoolAppCeCachePath())
-    )
+    private val spoolFile = File(SmartLogEngine.SPOOL_SHELL_PATH)
 
     @Volatile
     private var cachedQprAudit: String? = null
@@ -55,7 +50,10 @@ object ServerSmartLogCollector {
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
                 recordServerCrash(thread, throwable)
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                LOGGER.w(t, "Failed to record uncaught server crash")
             } finally {
                 previous?.uncaughtException(thread, throwable)
             }
@@ -65,20 +63,11 @@ object ServerSmartLogCollector {
     @JvmStatic
     fun ingestSpoolFiles() {
         synchronized(lock) {
-            for (file in currentSpoolFiles()) {
-                try {
-                    if (file.exists() && file.canRead()) {
-                        val raw = file.readText(Charsets.UTF_8)
-                        val parsed = SmartLogEngine.parseSnapshots(raw)
-                        if (parsed.isNotEmpty()) {
-                            val merged = SmartLogEngine.mergeSnapshots(snapshots, parsed)
-                            snapshots.clear()
-                            snapshots.addAll(merged)
-                        }
-                    }
-                } catch (t: Throwable) {
-                    LOGGER.w(t, "Failed to ingest spool file %s", file.absolutePath)
-                }
+            val parsed = SmartLogEngine.readSpool(spoolFile)
+            if (parsed.isNotEmpty()) {
+                val merged = SmartLogEngine.mergeSnapshots(snapshots, parsed)
+                snapshots.clear()
+                snapshots.addAll(merged)
             }
         }
     }
@@ -189,7 +178,7 @@ object ServerSmartLogCollector {
             val updated = SmartLogEngine.mergeSnapshots(snapshots, listOf(snap))
             snapshots.clear()
             snapshots.addAll(updated)
-            SmartLogEngine.appendSnapshotToAllSpools(snap)
+            SmartLogEngine.appendServerSnapshot(snap)
         }
         pushSnapshotToManagerProvider(snap)
     }
@@ -206,7 +195,7 @@ object ServerSmartLogCollector {
         val token: IBinder? = null
         var provider: IContentProvider? = null
         try {
-            provider = ActivityManagerApis.getContentProviderExternal(authority, 0, token, authority)
+            provider = ActivityManagerApis.getContentProviderExternal(authority, ManagerIdentity.userId, token, authority)
             if (provider == null || !provider.asBinder().pingBinder()) {
                 return
             }
@@ -222,12 +211,18 @@ object ServerSmartLogCollector {
                 serialized,
                 extras
             )
-        } catch (_: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            LOGGER.d("Best-effort SmartLog push to manager failed", t)
         } finally {
             if (provider != null) {
                 try {
                     ActivityManagerApis.removeContentProviderExternal(authority, token)
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    LOGGER.d("Failed to release manager content provider $authority", t)
                 }
             }
         }
@@ -265,9 +260,7 @@ object ServerSmartLogCollector {
     fun clearSmartLogs() {
         synchronized(lock) {
             snapshots.clear()
-            for (file in currentSpoolFiles()) {
-                runCatching { if (file.exists()) file.delete() }
-            }
+            runCatching { spoolFile.delete() }
         }
     }
 }

@@ -1,15 +1,18 @@
 mod android;
 mod cgroup;
+mod handoff;
+mod lock;
 mod logging;
 mod misc;
+mod proc_scan;
 mod selinux;
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::io::Write;
 use std::mem;
-use std::os::unix::ffi::OsStringExt;
+use std::process::Command;
 use std::ptr;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const EXIT_FATAL_SET_CLASSPATH: c_int = 3;
 const EXIT_FATAL_FORK: c_int = 4;
@@ -18,9 +21,8 @@ const EXIT_FATAL_UID: c_int = 6;
 const EXIT_FATAL_PM_PATH: c_int = 7;
 const EXIT_FATAL_BINDER_BLOCKED_BY_SELINUX: c_int = 10;
 const EXIT_MANAGER_APP_NOT_FOUND: c_int = 50;
+const EXIT_MANAGER_APK_UPDATED: c_int = 75;
 const STABLE_UPTIME_RESET_SECS: u64 = 60;
-const REPLACE_WAIT_TIMEOUT_MS: u64 = 5_000;
-const REPLACE_POLL_INTERVAL_US: libc::useconds_t = 25_000;
 
 const SERVER_NAME: &str = "shizuku_server";
 const SERVER_CLASS_PATH: &str = "rikka.shizuku.server.ShizukuService";
@@ -81,38 +83,6 @@ fn read_exact_retry(fd: c_int, mut buf: &mut [u8]) -> bool {
     true
 }
 
-fn dirname(path: &str) -> String {
-    if !path.is_empty() && path.bytes().all(|byte| byte == b'/') {
-        return "/".to_string();
-    }
-    let trimmed = path.trim_end_matches('/');
-    match trimmed.rfind('/') {
-        None => ".".to_string(),
-        Some(0) => "/".to_string(),
-        Some(index) => {
-            let head = trimmed[..index].trim_end_matches('/');
-            if head.is_empty() { "/".to_string() } else { head.to_string() }
-        }
-    }
-}
-
-fn derive_apk_candidate_from_exe_path(exe_str: &str) -> Option<String> {
-    let abi_dir = dirname(exe_str);
-    let lib_dir = dirname(&abi_dir);
-    let app_dir = dirname(&lib_dir);
-    if app_dir.is_empty() || app_dir == "." || app_dir == "/" {
-        return None;
-    }
-    Some(format!("{app_dir}/base.apk"))
-}
-
-fn access(path: &str, mode: c_int) -> c_int {
-    let Ok(path) = CString::new(path) else {
-        return -1;
-    };
-    unsafe { libc::access(path.as_ptr(), mode) }
-}
-
 fn display(value: *const c_char) -> String {
     if value.is_null() {
         return "(null)".to_string();
@@ -133,68 +103,6 @@ fn detach_stdio_to_dev_null() {
                 libc::close(fd);
             }
         }
-    }
-}
-
-fn read_self_exe() -> Option<Vec<u8>> {
-    let mut buf = [0u8; libc::PATH_MAX as usize];
-    let len = unsafe {
-        libc::readlink(
-            c"/proc/self/exe".as_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len() - 1,
-        )
-    };
-    if len > 0 {
-        Some(buf[..len as usize].to_vec())
-    } else {
-        None
-    }
-}
-
-/// Attempts to derive `<app_dir>/base.apk` from `/proc/self/exe` (`<app_dir>/lib/<abi>/libshizuku.so`)
-/// to avoid spawning a `pm path` shell process in the common extracted-native-libs layout.
-/// Extracts the package id from `/data/app/<pkg>-<hash>/base.apk` (or the legacy
-/// `/data/app/<pkg>/base.apk`) so stealth builds do not depend on a compile-time id.
-fn derive_package_from_apk_path(apk_path: &str) -> Option<String> {
-    let parent = dirname(apk_path);
-    let name = parent.rsplit('/').next()?;
-    let package = name.split('-').next()?;
-    if package.contains('.') && !package.is_empty() {
-        Some(package.to_string())
-    } else {
-        None
-    }
-}
-
-fn select_base_apk_path(pm_stdout: &str) -> Option<String> {
-    let mut first_apk: Option<&str> = None;
-    for line in pm_stdout.lines() {
-        let trimmed = line.trim();
-        let Some(path) = trimmed.strip_prefix("package:").map(str::trim) else {
-            continue;
-        };
-        if path.is_empty() {
-            continue;
-        }
-        if path.ends_with("/base.apk") {
-            return Some(path.to_string());
-        }
-        if first_apk.is_none() {
-            first_apk = Some(path);
-        }
-    }
-    first_apk.map(str::to_string)
-}
-
-fn derive_apk_from_self_exe() -> Option<String> {
-    let exe_bytes = read_self_exe()?;
-    let exe_str = std::str::from_utf8(&exe_bytes).ok()?;
-    let candidate = derive_apk_candidate_from_exe_path(exe_str)?;
-    if access(&candidate, libc::R_OK) == 0 {
-        Some(candidate)
-    } else {
-        None
     }
 }
 
@@ -242,7 +150,7 @@ fn run_server(dex_path: &str, main_class: &str, process_name: &str) {
         exit(EXIT_FATAL_SET_CLASSPATH);
     }
 
-    let lib_path = format!("{}/lib/{}", dirname(dex_path), ABI);
+    let lib_path = format!("{}/lib/{}", handoff::dirname(dex_path), ABI);
 
     let mut argv = Vec::with_capacity(8);
     argv.push(c_arg("/system/bin/app_process"));
@@ -272,142 +180,47 @@ fn run_server(dex_path: &str, main_class: &str, process_name: &str) {
     }
 }
 
-fn is_privileged_uid(pid: c_int) -> bool {
-    matches!(misc::get_proc_uid(pid), Some(0 | 2000))
-}
-
-fn wait_for_process_exit(pid: c_int, timeout: Duration) {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        let alive = unsafe { libc::kill(pid, 0) } == 0 || misc::errno() != libc::ESRCH;
-        if !alive {
-            break;
-        }
-        unsafe {
-            libc::usleep(REPLACE_POLL_INTERVAL_US);
-        }
-    }
-}
-
-fn kill_old_processes(replace_pid: Option<c_int>) {
-    let self_pid = unsafe { libc::getpid() };
-    let parent_pid = unsafe { libc::getppid() };
-    let self_exe = read_self_exe();
-
-    if let Some(target_pid) = replace_pid {
-        if target_pid > 1
-            && target_pid != self_pid
-            && target_pid != parent_pid
-            && is_privileged_uid(target_pid)
-        {
-            let mut buf = [0u8; 1024];
-            if misc::get_proc_name(target_pid, &mut buf) == 0 {
-                let name = unsafe { CStr::from_ptr(buf.as_ptr().cast()) };
-                if name.to_bytes() == SERVER_NAME.as_bytes()
-                    && unsafe { libc::kill(target_pid, libc::SIGKILL) } == 0
-                {
-                    logging::logi(&format!("replaced old shizuku_server pid {target_pid}"));
-                    wait_for_process_exit(
-                        target_pid,
-                        Duration::from_millis(REPLACE_WAIT_TIMEOUT_MS),
-                    );
-                }
-            }
-        }
-    }
-
-    misc::foreach_proc(|pid| {
-        if pid == self_pid
-            || Some(pid) == replace_pid
-            || (replace_pid.is_some() && pid == parent_pid)
-        {
-            return;
-        }
-
-        // Only signal processes owned by root (0) or shell (2000) to avoid killing spoofed app processes
-        if !is_privileged_uid(pid) {
-            return;
-        }
-
-        let mut buf = [0u8; 1024];
-        if misc::get_proc_name(pid, &mut buf) != 0 {
-            return;
-        }
-
-        let name = unsafe { CStr::from_ptr(buf.as_ptr().cast()) };
-        let name_bytes = name.to_bytes();
-
-        let is_server = name_bytes == SERVER_NAME.as_bytes();
-        let is_old_supervisor = if !is_server {
-            if let Some(ref my_exe) = self_exe {
-                if let Ok(exe_path) = CString::new(format!("/proc/{pid}/exe")) {
-                    let mut exe_buf = [0u8; libc::PATH_MAX as usize];
-                    let len = unsafe {
-                        libc::readlink(
-                            exe_path.as_ptr(),
-                            exe_buf.as_mut_ptr().cast(),
-                            exe_buf.len() - 1,
-                        )
-                    };
-                    len > 0 && &exe_buf[..len as usize] == my_exe.as_slice()
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-
-        if !is_server && !is_old_supervisor {
-            return;
-        }
-
-        if unsafe { libc::kill(pid, libc::SIGKILL) } == 0 {
-            println!("info: killed {pid} ({})", name.to_string_lossy());
-            if is_server {
-                wait_for_process_exit(pid, Duration::from_millis(1_000));
-            }
-        } else if std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
-            println!("warn: can't kill {pid} (EPERM), ignoring potential fake process.");
-        } else {
-            println!("warn: failed to kill {pid} ({})", name.to_string_lossy());
-        }
-    });
-}
-
 fn supervise_server(
     path: &str,
     main_class: &str,
     process_name: &str,
+    manager_user: i32,
     replace_pid: Option<c_int>,
     mut pipe_write_fd: c_int,
+    lock_fd: Option<c_int>,
 ) -> ! {
     if replace_pid.is_some() {
-        kill_old_processes(replace_pid);
+        proc_scan::kill_old_processes(replace_pid, SERVER_NAME);
     }
 
+    let self_exe = proc_scan::read_self_exe();
+    let mut current_path = path.to_string();
+    let mut startup_lock_fd = lock_fd;
     let mut restart_count: c_int = 0;
     let max_restarts: c_int = 5;
     let restart_delay_secs: libc::c_uint = 5;
 
     loop {
-        // The APK path baked into this supervisor can disappear when the manager app is
-        // updated or uninstalled. Restarting app_process against the stale path only
-        // produces ClassNotFoundException/SIGABRT loops, so stop and let a fresh starter
-        // (launched from the new lib dir) take over.
-        if access(path, libc::R_OK) != 0 {
-            logging::loge(&format!(
-                "fatal: apk path is no longer accessible, stopping supervisor: {path}"
-            ));
-            logging::record_smart_snapshot(
-                "STARTER_DEX_MISSING",
-                "ERROR",
-                "Starter stopped: apk path disappeared (app updated or uninstalled)",
-                &format!("dex_path={path}\nerrno={}", misc::errno()),
-            );
-            exit(0);
+        if handoff::access(&current_path, libc::R_OK) != 0 {
+            if let Some(new_apk) = handoff::try_handoff_to_updated_apk(
+                &current_path,
+                manager_user,
+                self_exe.as_deref(),
+            ) {
+                current_path = new_apk;
+                restart_count = 0;
+            } else {
+                logging::loge(&format!(
+                    "fatal: apk path is no longer accessible, stopping supervisor: {current_path}"
+                ));
+                logging::record_smart_snapshot(
+                    "STARTER_DEX_MISSING",
+                    "ERROR",
+                    "Starter stopped: apk path disappeared and could not be re-resolved",
+                    &format!("dex_path={current_path}\nerrno={}", misc::errno()),
+                );
+                exit(0);
+            }
         }
 
         let pid = unsafe { libc::fork() };
@@ -425,13 +238,14 @@ fn supervise_server(
                     libc::close(pipe_write_fd);
                 }
             }
+            lock::release_lock_fd(startup_lock_fd);
             logging::logd("child");
             unsafe {
                 libc::setsid();
                 libc::chdir(c"/".as_ptr());
             }
             detach_stdio_to_dev_null();
-            run_server(path, main_class, process_name);
+            run_server(&current_path, main_class, process_name);
             unsafe {
                 libc::_exit(EXIT_FATAL_APP_PROCESS);
             }
@@ -447,6 +261,8 @@ fn supervise_server(
             pipe_write_fd = -1;
             detach_stdio_to_dev_null();
         }
+        // Release startup serialization lock now that the new shizuku_server is live.
+        lock::release_lock_fd(startup_lock_fd.take());
         logging::logi(&format!("shizuku_server pid is {pid}"));
 
         let mut status: c_int = 0;
@@ -482,6 +298,21 @@ fn supervise_server(
             exit(0);
         }
 
+        // Seamless in-place APK update handoff (planned exit 75 or crash caused by old APK removal).
+        if (!killed_by_signal && exit_code == EXIT_MANAGER_APK_UPDATED)
+            || handoff::access(&current_path, libc::R_OK) != 0
+        {
+            if let Some(new_apk) = handoff::try_handoff_to_updated_apk(
+                &current_path,
+                manager_user,
+                self_exe.as_deref(),
+            ) {
+                current_path = new_apk;
+                restart_count = 0;
+                continue;
+            }
+        }
+
         if uptime_secs >= STABLE_UPTIME_RESET_SECS {
             restart_count = 0;
         }
@@ -495,7 +326,7 @@ fn supervise_server(
                 "shizuku_server (pid {pid}) terminated unexpectedly (code={exit_code}, signal={signal_num}) after {uptime_secs}s"
             ),
             &format!(
-                "server_pid={pid}\nexit_code={exit_code}\nkilled_by_signal={killed_by_signal}\nsignal={signal_num}\nuptime_secs={uptime_secs}\nrestart_attempt={restart_count}/{max_restarts}\ndex_path={path}"
+                "server_pid={pid}\nexit_code={exit_code}\nkilled_by_signal={killed_by_signal}\nsignal={signal_num}\nuptime_secs={uptime_secs}\nrestart_attempt={restart_count}/{max_restarts}\ndex_path={current_path}"
             ),
         );
 
@@ -519,7 +350,9 @@ fn start_server(
     path: &str,
     main_class: &str,
     process_name: &str,
+    manager_user: i32,
     replace_pid: Option<c_int>,
+    lock_fd: Option<c_int>,
 ) -> ! {
     let mut pipe_fds = [-1 as c_int; 2];
     if unsafe { libc::pipe2(pipe_fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
@@ -546,7 +379,15 @@ fn start_server(
             libc::setsid();
             libc::chdir(c"/".as_ptr());
         }
-        supervise_server(path, main_class, process_name, replace_pid, pipe_fds[1]);
+        supervise_server(
+            path,
+            main_class,
+            process_name,
+            manager_user,
+            replace_pid,
+            pipe_fds[1],
+            lock_fd,
+        );
     }
 
     if pipe_fds[1] != -1 {
@@ -554,6 +395,8 @@ fn start_server(
             libc::close(pipe_fds[1]);
         }
     }
+    // Supervisor now owns lock_fd and will release it once shizuku_server is forked.
+    lock::release_lock_fd(lock_fd);
 
     let mut server_pid: libc::pid_t = supervisor_pid;
     if pipe_fds[0] != -1 {
@@ -577,7 +420,13 @@ fn start_server(
 }
 
 fn check_selinux(s: &CStr, t: *const c_char, class: &CStr, perm: &CStr) -> c_int {
-    let res = selinux::selinux_check_access(s.as_ptr(), t, class.as_ptr(), perm.as_ptr(), ptr::null_mut());
+    let res = selinux::selinux_check_access(
+        s.as_ptr(),
+        t,
+        class.as_ptr(),
+        perm.as_ptr(),
+        ptr::null_mut(),
+    );
     if res != 0 {
         println!(
             "info: selinux_check_access {} {} {} {}: {}",
@@ -618,6 +467,33 @@ fn switch_cgroup() -> c_int {
     -1
 }
 
+fn read_user_command(operation: &str) -> Option<String> {
+    let output = Command::new("/system/bin/cmd")
+        .args(["user", operation])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+fn parse_main_user(output: &str) -> Option<i32> {
+    output.trim().parse::<i32>().ok().filter(|user| *user > 0)
+}
+
+fn resolve_manager_user() -> Option<i32> {
+    // Use Android's UserManager shell interface. On older or non-headless devices the
+    // starter keeps user 0; the Java server independently verifies the manager's user.
+    if android::api_level() >= 31
+        && read_user_command("is-headless-system-user-mode")
+            .is_some_and(|output| output.trim() == "true")
+    {
+        return read_user_command("get-main-user").and_then(|output| parse_main_user(&output));
+    }
+    Some(0)
+}
+
 fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
@@ -625,21 +501,10 @@ fn main() {
     }
     logging::install_panic_hook();
 
-    let mut apk_path = String::new();
-    let mut replace_pid: Option<c_int> = None;
-    for arg in std::env::args_os() {
-        let bytes = arg.into_vec();
-        if bytes.starts_with(b"--apk=") {
-            apk_path = String::from_utf8_lossy(&bytes[6..]).into_owned();
-        } else if let Some(pid_bytes) = bytes.strip_prefix(b"--replace=") {
-            if misc::is_num(pid_bytes) {
-                let parsed = misc::atoi(pid_bytes);
-                if parsed > 1 {
-                    replace_pid = Some(parsed);
-                }
-            }
-        }
-    }
+    let args = handoff::parse_starter_args(std::env::args_os());
+    let mut apk_path = args.apk_path;
+    let replace_pid = args.replace_pid;
+    let requested_manager_user = args.requested_manager_user;
 
     let uid = unsafe { libc::getuid() };
     if uid != 0 && uid != 2000 {
@@ -652,6 +517,16 @@ fn main() {
         );
         exit(EXIT_FATAL_UID);
     }
+
+    let Some(manager_user) = resolve_manager_user() else {
+        eprintln!("fatal: could not identify Android's main user");
+        exit(EXIT_MANAGER_APP_NOT_FOUND);
+    };
+    if requested_manager_user.is_some_and(|requested| requested != Some(manager_user)) {
+        eprintln!("fatal: startup must be requested by the Nightzuku manager user");
+        exit(EXIT_MANAGER_APP_NOT_FOUND);
+    }
+    logging::set_manager_user(manager_user);
 
     selinux::init();
 
@@ -692,13 +567,26 @@ fn main() {
     println!("info: starter begin");
     flush();
 
+    // Resolve manager package early so the startup lock is scoped to this package.
+    if !apk_path.is_empty() {
+        if let Some(package) = handoff::derive_package_from_apk_path(&apk_path) {
+            logging::set_manager_package(&package);
+        }
+    } else if let Some(derived) = handoff::derive_apk_from_self_exe() {
+        if let Some(package) = handoff::derive_package_from_apk_path(&derived) {
+            logging::set_manager_package(&package);
+        }
+    }
+
+    let lock_fd = lock::acquire_startup_lock(logging::manager_package());
+
     if replace_pid.is_none() {
         println!("info: killing old process...");
         flush();
-        kill_old_processes(None);
+        proc_scan::kill_old_processes(None, SERVER_NAME);
     }
 
-    if !apk_path.is_empty() && access(&apk_path, libc::R_OK) == 0 {
+    if !apk_path.is_empty() && handoff::access(&apk_path, libc::R_OK) == 0 {
         println!("info: use apk path from argv");
         flush();
     } else {
@@ -706,33 +594,20 @@ fn main() {
     }
 
     if apk_path.is_empty() {
-        if let Some(derived) = derive_apk_from_self_exe() {
+        if let Some(derived) = handoff::derive_apk_from_self_exe() {
             println!("info: resolved base.apk from /proc/self/exe");
             flush();
             apk_path = derived;
         }
     }
 
-    if let Some(package) = derive_package_from_apk_path(&apk_path) {
+    if let Some(package) = handoff::derive_package_from_apk_path(&apk_path) {
         logging::set_manager_package(&package);
     }
 
     if apk_path.is_empty() {
-        let command = c_arg(&format!("pm path {}", logging::manager_package()));
-        let pipe = unsafe { libc::popen(command.as_ptr(), c"r".as_ptr()) };
-        if !pipe.is_null() {
-            let mut line = [0u8; libc::PATH_MAX as usize];
-            let mut output = String::new();
-            while !unsafe { libc::fgets(line.as_mut_ptr().cast(), libc::PATH_MAX, pipe) }.is_null() {
-                let end = line.iter().position(|byte| *byte == 0).unwrap_or(line.len());
-                output.push_str(&String::from_utf8_lossy(&line[..end]));
-            }
-            if let Some(path) = select_base_apk_path(&output) {
-                apk_path = path;
-            }
-            unsafe {
-                libc::pclose(pipe);
-            }
+        if let Some(path) = handoff::resolve_current_apk_path(manager_user) {
+            apk_path = path;
         }
     }
 
@@ -748,7 +623,7 @@ fn main() {
     }
 
     println!("info: apk path is {apk_path}");
-    if access(&apk_path, libc::R_OK) != 0 {
+    if handoff::access(&apk_path, libc::R_OK) != 0 {
         eprintln!("fatal: can't access manager {apk_path}");
         logging::record_smart_snapshot(
             "STARTER_APK_PATH_INACCESSIBLE",
@@ -762,7 +637,14 @@ fn main() {
     println!("info: starting server...");
     flush();
     logging::logd("start_server");
-    start_server(&apk_path, SERVER_CLASS_PATH, SERVER_NAME, replace_pid);
+    start_server(
+        &apk_path,
+        SERVER_CLASS_PATH,
+        SERVER_NAME,
+        manager_user,
+        replace_pid,
+        lock_fd,
+    );
 }
 
 #[cfg(test)]
@@ -770,42 +652,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_dirname_variants() {
-        assert_eq!(dirname("/"), "/");
-        assert_eq!(dirname("///"), "/");
-        assert_eq!(dirname("relative"), ".");
-        assert_eq!(dirname("/system"), "/");
-        assert_eq!(
-            dirname("/data/app/~~abc==/kerneldroid.nightzuku-xyz==/lib/arm64/libshizuku.so"),
-            "/data/app/~~abc==/kerneldroid.nightzuku-xyz==/lib/arm64"
-        );
-    }
-
-    #[test]
-    fn test_select_base_apk_path_prefers_base_over_splits() {
-        let split_output = "\
-package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/split_config.arm64_v8a.apk\n\
-package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk\n";
-        assert_eq!(
-            select_base_apk_path(split_output).as_deref(),
-            Some("/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk")
-        );
-
-        let single_output = "package:/data/app/kerneldroid.nightzuku/app.apk\n";
-        assert_eq!(
-            select_base_apk_path(single_output).as_deref(),
-            Some("/data/app/kerneldroid.nightzuku/app.apk")
-        );
-    }
-
-    #[test]
-    fn test_derive_apk_candidate_from_exe_path() {
-        let exe = "/data/app/~~abc==/kerneldroid.nightzuku-xyz==/lib/arm64/libshizuku.so";
-        assert_eq!(
-            derive_apk_candidate_from_exe_path(exe),
-            Some("/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk".to_string())
-        );
-        assert_eq!(derive_apk_candidate_from_exe_path("/bin/sh"), None);
+    fn main_user_output_requires_a_positive_id() {
+        assert_eq!(parse_main_user("14\n"), Some(14));
+        for invalid in ["0", "-10000", "None", "user 14", "14\n15"] {
+            assert_eq!(parse_main_user(invalid), None);
+        }
     }
 
     #[test]

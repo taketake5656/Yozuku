@@ -32,8 +32,6 @@
     <string name="home_wireless_adb_view_guide_button">Пошаговое руководство</string>
     <string name="home_local_network_title">Доступ к локальной сети</string>
     <string name="home_local_network_description">Беспроводная отладка требует %1$s на этой версии Android.</string>
-    <string name="home_local_network_granted">%1$s предоставлен.</string>
-    <string name="home_local_network_missing">%1$s не предоставлен.</string>
     <string name="home_local_network_grant">Предоставить доступ</string>
     <string name="home_local_network_permission_denied">Для беспроводной отладки необходим доступ к локальной сети.</string>
 
@@ -239,12 +237,11 @@
     <string name="starter_mode_adb_badge">Беспроводная отладка (uid 2000)</string>
     <string name="starter_output_title">Журнал выполнения</string>
     <string name="starter_copy_log">Копировать журнал</string>
-    <string name="app_management_search_hint">Поиск приложений или пакетов…</string>
+    <string name="app_management_search_hint">Поиск приложений…</string>
     <string name="app_management_search_empty">Подходящие приложения не найдены.</string>
     <string name="app_management_section_native">Нативный протокол (Nightzuku API)</string>
     <string name="app_management_section_legacy">Устаревший протокол (Shizuku API)</string>
     <string name="app_management_search_clear">Очистить поиск</string>
-    <string name="app_management_hold_hint">Удерживайте приложение 2 сек. для глубокой настройки</string>
     <string name="app_management_badge_native">Native Wire</string>
     <string name="app_management_badge_legacy">Legacy Wire</string>
     <string name="app_control_title">Контроль приложения</string>
@@ -397,6 +394,7 @@
     <string name="control_request_allow">Разрешить</string>
     <string name="control_key_label_hint">Название (напр. Tasker)</string>
     <string name="control_key_package_hint">Пакет (необязательно)</string>
+    <string name="control_key_package_unverified">Установите приложение и укажите точное имя его пакета.</string>
     <string name="control_key_hmac_only_label">Только HMAC-SHA256</string>
     <string name="control_create_button">Создать</string>
     <string name="control_issued_title">Ключ создан</string>

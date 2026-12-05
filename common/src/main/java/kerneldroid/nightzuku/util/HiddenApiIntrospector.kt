@@ -18,7 +18,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object HiddenApiIntrospector {
 
+    private const val TAG = "HiddenApiIntrospector"
+
     private val hiddenApiExempted = AtomicBoolean(false)
+
+    private fun logDebug(message: String, error: Throwable) {
+        runCatching { android.util.Log.d(TAG, message, error) }
+    }
+    private val exemptionLock = Any()
 
     private val PRIMITIVE_OR_COMMON = setOf(
         "void", "boolean", "byte", "short", "char", "int", "long", "float", "double",
@@ -36,39 +43,49 @@ object HiddenApiIntrospector {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         if (hiddenApiExempted.get()) return
 
-        var exempted = false
-        // 1. Try LSPosed HiddenApiBypass (present in base.apk classpath for both manager and server)
-        try {
-            val bypassClass = Class.forName("org.lsposed.hiddenapibypass.HiddenApiBypass")
-            val setExemptions = bypassClass.getDeclaredMethod(
-                "setHiddenApiExemptions",
-                Array<String>::class.java
-            )
-            val ok = setExemptions.invoke(null, arrayOf("")) as? Boolean ?: false
-            if (ok) {
-                exempted = true
-            }
-        } catch (_: Throwable) {
-        }
+        synchronized(exemptionLock) {
+            if (hiddenApiExempted.get()) return
 
-        // 2. Fallback / reinforcement via dalvik.system.VMRuntime (works in privileged app_process or after bypass)
-        try {
-            val vmRuntimeClass = Class.forName("dalvik.system.VMRuntime")
-            val getRuntime = vmRuntimeClass.getDeclaredMethod("getRuntime")
-            val runtime = getRuntime.invoke(null)
-            if (runtime != null) {
-                val setExemptions = vmRuntimeClass.getDeclaredMethod(
+            var exempted = false
+            // 1. Try LSPosed HiddenApiBypass (present in base.apk classpath for both manager and server).
+            // Android 18+ warns (and future releases may throw) if VMRuntime.setHiddenApiExemptions()
+            // is invoked more than once per process, so skip the VMRuntime fallback once this succeeds.
+            try {
+                val bypassClass = Class.forName("org.lsposed.hiddenapibypass.HiddenApiBypass")
+                val setExemptions = bypassClass.getDeclaredMethod(
                     "setHiddenApiExemptions",
                     Array<String>::class.java
                 )
-                setExemptions.invoke(runtime, arrayOf("L"))
-                exempted = true
+                val ok = setExemptions.invoke(null, arrayOf("")) as? Boolean ?: false
+                if (ok) {
+                    exempted = true
+                }
+            } catch (e: Throwable) {
+                logDebug("HiddenApiBypass.setHiddenApiExemptions unavailable", e)
             }
-        } catch (_: Throwable) {
-        }
 
-        if (exempted) {
-            hiddenApiExempted.set(true)
+            // 2. Fallback via dalvik.system.VMRuntime only when HiddenApiBypass did not succeed.
+            if (!exempted) {
+                try {
+                    val vmRuntimeClass = Class.forName("dalvik.system.VMRuntime")
+                    val getRuntime = vmRuntimeClass.getDeclaredMethod("getRuntime")
+                    val runtime = getRuntime.invoke(null)
+                    if (runtime != null) {
+                        val setExemptions = vmRuntimeClass.getDeclaredMethod(
+                            "setHiddenApiExemptions",
+                            Array<String>::class.java
+                        )
+                        setExemptions.invoke(runtime, arrayOf("L"))
+                        exempted = true
+                    }
+                } catch (e: Throwable) {
+                    logDebug("VMRuntime.setHiddenApiExemptions fallback failed", e)
+                }
+            }
+
+            if (exempted) {
+                hiddenApiExempted.set(true)
+            }
         }
     }
 
@@ -95,7 +112,8 @@ object HiddenApiIntrospector {
                         }
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                logDebug("HiddenApiBypass.getDeclaredMethods unavailable for ${clazz.name}", e)
             }
         }
 
@@ -244,6 +262,16 @@ object HiddenApiIntrospector {
                 "activity",
                 "android.app.IActivityManager",
                 listOf("getCurrentUser", "getContentProviderExternal", "checkPermission", "forceStopPackage")
+            ),
+            Triple(
+                "adb",
+                "android.debug.IAdbManager",
+                listOf("enablePairingByPairingCode", "disablePairing", "denyWirelessDebugging", "allowWirelessDebugging", "allowDebugging")
+            ),
+            Triple(
+                "deviceidle",
+                "android.os.IDeviceIdleController",
+                listOf("addPowerSaveTempWhitelistApp")
             )
         )
 

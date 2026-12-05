@@ -1,5 +1,7 @@
 package moe.shizuku.manager.utils
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -7,7 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Parcel
-import com.topjohnwu.superuser.Shell
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -53,6 +54,7 @@ object SmartLogManager {
     private const val PREF_SEEN_SIGNATURES = "smart_log_seen_signatures"
     private const val PREF_LAST_EXIT_INFO_TS = "smart_log_last_exit_info_ts"
     private const val PREF_UNCLEAN_EXIT_COUNT = "smart_log_unclean_exit_count"
+    private const val PREF_LAST_APP_UPDATE_SIG = "smart_log_last_app_update_sig"
     private const val LOCAL_STORE_REL_PATH = "smart_logs/manager_snapshots.log"
     private const val MAX_PUSH_PAYLOAD_CHARS = 128 * 1024
     private const val RAW_LOGCAT_FETCH_LINES = 400
@@ -93,18 +95,18 @@ object SmartLogManager {
     fun init(context: Context) {
         val ctx = context.applicationContext ?: context
         appContext = ctx
-        SmartLogEngine.setManagerPackage(ctx.packageName)
+        SmartLogEngine.setManagerPackage(ctx.packageName, UserHandleCompat.myUserId())
         HiddenApiIntrospector.exemptHiddenApis()
         if (!initialized.compareAndSet(false, true)) {
             scope.launch { syncWithServerAndDisk() }
             return
         }
 
-        ensureSpoolDirectories(ctx)
         installUncaughtExceptionHandler(ctx)
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
 
         scope.launch {
+            autoClearStaleLogsOnAppUpdate(ctx)
             loadLocalSnapshots(ctx)
             inspectHistoricalProcessExits(ctx)
             syncWithServerAndDisk()
@@ -112,20 +114,47 @@ object SmartLogManager {
     }
 
     /**
-     * Ensures the Manager's internal DE/CE cache directories and external app-specific cache
-     * directory (`/storage/emulated/0/Android/data/kerneldroid.nightzuku/cache`) exist so
-     * `rust/starter` and `shizuku_server` can write SELinux-accessible spool files even when
-     * the server dies before Binder comes up.
+     * Automatically clears stale diagnostic snapshots when the Manager APK is updated so
+     * pre-update errors (e.g. from older starter/server builds) do not linger in Debug Logs.
      */
-    private fun ensureSpoolDirectories(context: Context) {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                context.createDeviceProtectedStorageContext().cacheDir?.mkdirs()
-            }
-            context.cacheDir?.mkdirs()
-            context.externalCacheDir?.mkdirs()
-            context.externalCacheDirs?.forEach { it?.mkdirs() }
+    internal fun autoClearStaleLogsOnAppUpdate(context: Context) {
+        val currentSig = runCatching {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            val versionName = pi.versionName ?: BuildConfig.VERSION_NAME
+            "${BuildConfig.VERSION_CODE}:$versionName:${pi.lastUpdateTime}"
+        }.getOrNull() ?: return
+
+        val prefs = runCatching { ShizukuSettings.getPreferences() }.getOrNull() ?: return
+        val previousSig = prefs.getString(PREF_LAST_APP_UPDATE_SIG, null)
+        if (previousSig != null && previousSig != currentSig) {
+            clearAllLogs(context)
         }
+        if (previousSig != currentSig) {
+            prefs.edit().putString(PREF_LAST_APP_UPDATE_SIG, currentSig).apply()
+        }
+    }
+
+    internal fun resetForTesting(context: Context) {
+        val ctx = context.applicationContext ?: context
+        synchronized(lock) {
+            snapshots.clear()
+            runCatching { resolveStorageFile(ctx).delete() }
+            for (spoolFile in resolveAccessibleSpoolFiles(ctx)) {
+                runCatching { if (spoolFile.exists()) spoolFile.delete() }
+            }
+        }
+        serverQprAudit = null
+        appContext = ctx
+        initialized.set(false)
+        runCatching {
+            ShizukuSettings.getPreferences().edit()
+                .remove(PREF_SEEN_SIGNATURES)
+                .remove(PREF_LAST_EXIT_INFO_TS)
+                .remove(PREF_UNCLEAN_EXIT_COUNT)
+                .remove(PREF_LAST_APP_UPDATE_SIG)
+                .commit()
+        }
+        _uiState.value = SmartLogUiState()
     }
 
     private fun resolveStorageFile(context: Context): File {
@@ -162,8 +191,6 @@ object SmartLogManager {
         files.add(File(SmartLogEngine.spoolAppDeCachePath(managerPackage)))
         files.add(File(SmartLogEngine.spoolAppCeCachePath(managerPackage)))
         files.add(File(SmartLogEngine.spoolExtEmulatedPath(managerPackage)))
-        // /data/local/tmp and the shell DE dir are deliberately absent: SELinux denies them to
-        // untrusted_app. The server reads those and delivers them over Binder or pushSmartLog.
         return files.toList()
     }
 
@@ -179,7 +206,7 @@ object SmartLogManager {
         }
         val ctx = context.applicationContext ?: context
         appContext = ctx
-        SmartLogEngine.setManagerPackage(ctx.packageName)
+        SmartLogEngine.setManagerPackage(ctx.packageName, UserHandleCompat.myUserId())
         val parsed = SmartLogEngine.parseSnapshots(rawPayload)
         if (parsed.isEmpty()) {
             return false
@@ -199,7 +226,8 @@ object SmartLogManager {
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
                 recordCrashSynchronously(context, thread, throwable)
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                LOGGER.d("Failed to record uncaught crash snapshot", e)
             } finally {
                 previous?.uncaughtException(thread, throwable)
             }
@@ -238,6 +266,7 @@ object SmartLogManager {
             snapshots.clear()
             snapshots.addAll(merged)
             val file = resolveStorageFile(context)
+            file.parentFile?.mkdirs()
             SmartLogEngine.appendSnapshotToFile(file, snapshot)
         }
         runCatching {
@@ -337,7 +366,8 @@ object SmartLogManager {
                 }
                 refreshUiState()
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to persist SmartLog snapshot update", e)
         }
     }
 
@@ -345,13 +375,14 @@ object SmartLogManager {
         synchronized(lock) {
             try {
                 val file = resolveStorageFile(context)
-                if (file.exists() && file.canRead()) {
-                    val parsed = SmartLogEngine.parseSnapshots(file.readText(Charsets.UTF_8))
+                val parsed = SmartLogEngine.readSpool(file)
+                if (parsed.isNotEmpty()) {
                     val merged = SmartLogEngine.mergeSnapshots(snapshots, parsed)
                     snapshots.clear()
                     snapshots.addAll(merged)
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                LOGGER.d("Failed to load local SmartLog snapshots", e)
             }
         }
         refreshUiState()
@@ -361,8 +392,9 @@ object SmartLogManager {
         try {
             val file = resolveStorageFile(context)
             file.parentFile?.mkdirs()
-            file.writeText(SmartLogEngine.serializeSnapshots(snapshots), Charsets.UTF_8)
-        } catch (_: Throwable) {
+            SmartLogEngine.writeSpool(file, snapshots)
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to persist local SmartLog snapshots", e)
         }
     }
 
@@ -370,7 +402,6 @@ object SmartLogManager {
     fun syncAll(context: Context? = null) {
         if (context != null) {
             appContext = context.applicationContext ?: context
-            ensureSpoolDirectories(appContext!!)
         }
         scope.launch {
             val ctx = appContext ?: runCatching { application.applicationContext }.getOrNull()
@@ -386,21 +417,12 @@ object SmartLogManager {
         val ctx = appContext ?: runCatching { application.applicationContext }.getOrNull()
         val incoming = ArrayList<SmartLogSnapshot>()
 
-        // 1. Ingest the spool files the manager is allowed to read: its own DE/CE cache and the
-        // app-specific external cache. Server-only paths (/data/local/tmp, shell DE) are read by
-        // shizuku_server and delivered over Binder below.
+        // Import old app-cache snapshots using the Manager's own permissions.
         for (spoolFile in resolveAccessibleSpoolFiles(ctx)) {
-            runCatching {
-                if (spoolFile.exists() && spoolFile.canRead()) {
-                    val parsed = SmartLogEngine.parseSnapshots(spoolFile.readText(Charsets.UTF_8))
-                    if (parsed.isNotEmpty()) {
-                        incoming.addAll(parsed)
-                    }
-                }
-            }
+            incoming.addAll(SmartLogEngine.readSpool(spoolFile))
         }
 
-        // 2. Query shizuku_server over Binder if running
+        // Fetch the private server spool over Binder when the server is running.
         val binder = runCatching { Shizuku.getBinder() }.getOrNull()
         if (binder != null && binder.pingBinder()) {
             val serverBundle = fetchServerSmartLogsBundle(binder)
@@ -412,20 +434,6 @@ object SmartLogManager {
                 val audit = serverBundle.getString("qprCompatAudit")
                 if (!audit.isNullOrBlank()) {
                     serverQprAudit = audit
-                }
-            }
-        } else {
-            // 3. Fallback when server is dead and a cached root shell is open: read shell spool files via su
-            runCatching {
-                val cachedShell = Shell.getCachedShell()
-                if (cachedShell != null && cachedShell.isRoot) {
-                    val out = ArrayList<String>()
-                    Shell.cmd(
-                        "cat ${SmartLogEngine.SPOOL_TMP_PATH} ${SmartLogEngine.SPOOL_SHELL_PATH} 2>/dev/null"
-                    ).to(out).exec()
-                    if (out.isNotEmpty()) {
-                        incoming.addAll(SmartLogEngine.parseSnapshots(out.joinToString("\n")))
-                    }
                 }
             }
         }
@@ -470,7 +478,8 @@ object SmartLogManager {
             if (binder.transact(ServerConstants.BINDER_TRANSACTION_clearSmartLogs, data, reply, 0)) {
                 reply.readException()
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to clear server SmartLogs via binder", e)
         } finally {
             data.recycle()
             reply.recycle()
@@ -490,7 +499,11 @@ object SmartLogManager {
         extraDetails: String? = null
     ) {
         scope.launch {
-            val rustNativeLog = runCatching { AdbPairingClient.consumeNativeErrorLog() }.getOrDefault("")
+            val rustNativeLog = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { AdbPairingClient.consumeNativeErrorLog() }.getOrDefault("")
+            } else {
+                ""
+            }
             val details = buildString {
                 appendLine("Pairing Stage: $stage")
                 appendLine("Target Endpoint: ${host ?: "unknown"}:$port")
@@ -693,6 +706,7 @@ object SmartLogManager {
                 .putInt(PREF_UNCLEAN_EXIT_COUNT, 0)
                 .apply()
         }
+        refreshUiState()
         scope.launch {
             val binder = runCatching { Shizuku.getBinder() }.getOrNull()
             if (binder != null && binder.pingBinder()) {

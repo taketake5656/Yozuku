@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +91,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,16 +105,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.text.HtmlCompat
-import androidx.tv.material3.ColorScheme as TvColorScheme
-import androidx.tv.material3.MaterialTheme as TvMaterialTheme
-import androidx.wear.compose.material3.ColorScheme as WearColorScheme
-import androidx.wear.compose.material3.Icon as WearIcon
-import androidx.wear.compose.material3.LocalContentColor as WearLocalContentColor
-import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold as WearScaffold
-import androidx.wear.compose.material3.Text as WearText
-import androidx.wear.compose.material3.TimeText as WearTimeText
-import androidx.wear.compose.material3.dynamicColorScheme as WearDynamicColorScheme
 import moe.shizuku.manager.R
 import moe.shizuku.manager.app.ThemeHelper
 
@@ -156,210 +148,6 @@ fun ShizukuExpressiveTheme(content: @Composable () -> Unit) {
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),
             content = content
-        )
-    }
-}
-
-@Composable
-fun WearShizukuTheme(content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-
-    val fallbackColorScheme = WearColorScheme()
-
-    val colorScheme = if (ThemeHelper.isUsingSystemColor() && Build.VERSION.SDK_INT >= 31) {
-        WearDynamicColorScheme(context) ?: fallbackColorScheme
-    } else {
-        fallbackColorScheme
-    }
-
-    val finalColorScheme = if (dark && ThemeHelper.isBlackNightTheme(context)) {
-        colorScheme.copy(
-            background = Color.Black,
-            onBackground = Color.White,
-            surfaceContainerLow = Color.Black,
-            surfaceContainer = Color(0xFF0B0B0B),
-            surfaceContainerHigh = Color(0xFF141414),
-            onSurface = Color.White,
-            onSurfaceVariant = Color(0xFFE0E0E0),
-            outline = Color(0xFF999999),
-            onPrimary = Color.Black,
-            onSecondary = Color.Black
-        )
-    } else {
-        colorScheme
-    }
-
-    WearMaterialTheme(
-        colorScheme = finalColorScheme
-    ) {
-        CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides finalColorScheme.onSurface,
-            WearLocalContentColor provides finalColorScheme.onSurface,
-            content = content
-        )
-    }
-}
-
-@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
-@Composable
-fun TvShizukuTheme(
-    wrapSurface: Boolean = true,
-    content: @Composable () -> Unit
-) {
-    val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-
-    val useDynamic = ThemeHelper.isUsingSystemColor() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    val baseScheme = when {
-        useDynamic && dark -> dynamicDarkColorScheme(context)
-        useDynamic -> dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-
-    var colorScheme = TvColorScheme(
-        primary = baseScheme.primary,
-        onPrimary = baseScheme.onPrimary,
-        primaryContainer = baseScheme.primaryContainer,
-        onPrimaryContainer = baseScheme.onPrimaryContainer,
-        secondary = baseScheme.secondary,
-        onSecondary = baseScheme.onSecondary,
-        secondaryContainer = baseScheme.secondaryContainer,
-        onSecondaryContainer = baseScheme.onSecondaryContainer,
-        tertiary = baseScheme.tertiary,
-        onTertiary = baseScheme.onTertiary,
-        tertiaryContainer = baseScheme.tertiaryContainer,
-        onTertiaryContainer = baseScheme.onTertiaryContainer,
-        background = baseScheme.background,
-        onBackground = baseScheme.onBackground,
-        surface = baseScheme.surface,
-        onSurface = baseScheme.onSurface,
-        surfaceVariant = baseScheme.surfaceVariant,
-        onSurfaceVariant = baseScheme.onSurfaceVariant,
-        error = baseScheme.error,
-        onError = baseScheme.onError,
-        errorContainer = baseScheme.errorContainer,
-        onErrorContainer = baseScheme.onErrorContainer,
-        border = baseScheme.outline,
-        borderVariant = baseScheme.outlineVariant,
-        scrim = baseScheme.scrim,
-        inverseSurface = baseScheme.inverseSurface,
-        inverseOnSurface = baseScheme.inverseOnSurface,
-        inversePrimary = baseScheme.inversePrimary,
-        surfaceTint = baseScheme.surfaceTint
-    )
-
-    var phoneColorScheme = baseScheme
-    if (dark && ThemeHelper.isBlackNightTheme(context)) {
-        colorScheme = colorScheme.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceVariant = Color(0xFF1A1A1A),
-            border = baseScheme.outline,
-            borderVariant = Color(0xFF3A3A3A)
-        )
-        phoneColorScheme = baseScheme.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceVariant = Color(0xFF1A1A1A),
-            surfaceContainer = Color(0xFF121212),
-            surfaceContainerLow = Color(0xFF0A0A0A),
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerHigh = Color(0xFF1A1A1A),
-            surfaceContainerHighest = Color(0xFF242424)
-        )
-    }
-
-    TvMaterialTheme(
-        colorScheme = colorScheme
-    ) {
-        androidx.compose.material3.MaterialTheme(
-            colorScheme = phoneColorScheme
-        ) {
-            if (wrapSurface) {
-                androidx.tv.material3.Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    colors = androidx.tv.material3.SurfaceDefaults.colors(
-                        containerColor = colorScheme.background,
-                        contentColor = colorScheme.onSurface
-                    )
-                ) {
-                    CompositionLocalProvider(
-                        androidx.compose.material3.LocalContentColor provides colorScheme.onSurface,
-                        androidx.tv.material3.LocalContentColor provides colorScheme.onSurface,
-                        content = content
-                    )
-                }
-            } else {
-                CompositionLocalProvider(
-                    androidx.compose.material3.LocalContentColor provides colorScheme.onSurface,
-                    androidx.tv.material3.LocalContentColor provides colorScheme.onSurface,
-                    content = content
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun WearScreenScaffold(
-    content: @Composable (androidx.wear.compose.foundation.lazy.TransformingLazyColumnState) -> Unit
-) {
-    val state = androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState()
-    WearScaffold(
-        scrollState = state,
-        timeText = { WearTimeText() }
-    ) {
-        content(state)
-    }
-}
-
-@Composable
-fun WearScreenTitle(
-    icon: ImageVector,
-    title: String
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(bottom = 8.dp)
-    ) {
-        WearIcon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = WearMaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.width(8.dp))
-        WearText(
-            text = title,
-            style = WearMaterialTheme.typography.titleMedium,
-            color = WearMaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-@Composable
-fun WearScreenTitle(
-    @androidx.annotation.DrawableRes icon: Int,
-    title: String
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(bottom = 8.dp)
-    ) {
-        WearIcon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = WearMaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.width(8.dp))
-        WearText(
-            text = title,
-            style = WearMaterialTheme.typography.titleMedium,
-            color = WearMaterialTheme.colorScheme.primary
         )
     }
 }
@@ -618,64 +406,91 @@ fun SettingsItem(
     onClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     compact: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    headerAction: @Composable (() -> Unit)? = null
 ) {
-    SegmentedListItem(
-        onClick = { if (enabled) onClick?.invoke() },
-        enabled = enabled,
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
-        modifier = modifier,
-        contentPadding = PaddingValues(
-            horizontal = 16.dp,
-            vertical = if (compact) 8.dp else 12.dp
-        ),
-        leadingContent = if (icon != null) {
-            {
+    val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+    val colors = ListItemDefaults.segmentedColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    )
+    val padding = PaddingValues(horizontal = 16.dp, vertical = if (compact) 8.dp else 12.dp)
+    val leadingContent: (@Composable () -> Unit)? = if (icon != null) {
+        { ShizukuIcon(icon = icon, modifier = Modifier.size(24.dp)) }
+    } else {
+        null
+    }
+    val supportingContent: (@Composable () -> Unit)? = if (!summary.isNullOrBlank()) {
+        { Text(text = summary, style = MaterialTheme.typography.bodyMedium) }
+    } else {
+        null
+    }
+    val hasChevron = showChevron && onClick != null
+    val trailingContent: (@Composable () -> Unit)? = if (trailing != null || hasChevron) {
+        {
+            trailing?.invoke()
+            if (hasChevron) {
+                if (trailing != null) Spacer(Modifier.width(8.dp))
                 ShizukuIcon(
-                    icon = icon,
+                    imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp)
                 )
             }
-        } else {
-            null
-        },
-        supportingContent = if (summary.isNullOrBlank()) {
-            null
-        } else {
-            {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        trailingContent = if (trailing != null || showChevron) {
-            {
-                trailing?.invoke()
-                if (showChevron) {
-                    Spacer(Modifier.width(8.dp))
-                    ShizukuIcon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        } else {
-            null
         }
-    ) {
+    } else {
+        null
+    }
+    val titleContent: @Composable (Modifier) -> Unit = { titleModifier ->
         Text(
             text = title,
+            modifier = titleModifier,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium
+        )
+    }
+    val content: @Composable () -> Unit = {
+        if (headerAction == null) {
+            titleContent(Modifier)
+        } else {
+            // Keep the action in the headline so the supporting text can use the full column.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                titleContent(Modifier.weight(1f))
+                Box(Modifier.widthIn(max = 144.dp)) { headerAction() }
+            }
+        }
+    }
+    val alignment = if (headerAction != null) Alignment.Top else ListItemDefaults.verticalAlignment()
+
+    if (onClick == null) {
+        SegmentedListItem(
+            shapes = shapes,
+            modifier = modifier,
+            enabled = enabled,
+            colors = colors,
+            contentPadding = padding,
+            verticalAlignment = alignment,
+            leadingContent = leadingContent,
+            supportingContent = supportingContent,
+            trailingContent = trailingContent,
+            content = content
+        )
+    } else {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = shapes,
+            modifier = modifier,
+            enabled = enabled,
+            colors = colors,
+            contentPadding = padding,
+            verticalAlignment = alignment,
+            leadingContent = leadingContent,
+            supportingContent = supportingContent,
+            trailingContent = trailingContent,
+            content = content
         )
     }
 }
@@ -756,17 +571,13 @@ fun SettingsMasterSwitchCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontWeight = FontWeight.SemiBold
                 )
                 if (!summary.isNullOrBlank()) {
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.8f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        color = contentColor.copy(alpha = 0.8f)
                     )
                 }
             }

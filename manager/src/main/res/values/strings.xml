@@ -37,8 +37,6 @@
     <string name="home_wireless_adb_view_guide_button">Step-by-step guide</string>
     <string name="home_local_network_title">Local network access</string>
     <string name="home_local_network_description">Wireless debugging needs %1$s on this Android version.</string>
-    <string name="home_local_network_granted">%1$s is granted.</string>
-    <string name="home_local_network_missing">%1$s is not granted.</string>
     <string name="home_local_network_grant">Grant access</string>
     <string name="home_local_network_permission_denied">Local network access is required for Wireless debugging.</string>
 
@@ -250,12 +248,11 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="starter_mode_adb_badge">Wireless ADB (uid 2000)</string>
     <string name="starter_output_title">Execution log</string>
     <string name="starter_copy_log">Copy log</string>
-    <string name="app_management_search_hint">Search applications or packages…</string>
+    <string name="app_management_search_hint">Search Applications...</string>
     <string name="app_management_search_empty">No matching applications found.</string>
     <string name="app_management_section_native">Native Wire (Nightzuku API)</string>
     <string name="app_management_section_legacy">Legacy Wire (Shizuku API)</string>
     <string name="app_management_search_clear">Clear search</string>
-    <string name="app_management_hold_hint">Hold an app for 2s to open deep control</string>
     <string name="app_management_badge_native">Native Wire</string>
     <string name="app_management_badge_legacy">Legacy Wire</string>
     <string name="app_control_title">App Control</string>
@@ -408,6 +405,7 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="control_request_allow">Allow</string>
     <string name="control_key_label_hint">Key name (e.g. Tasker)</string>
     <string name="control_key_package_hint">Package (optional)</string>
+    <string name="control_key_package_unverified">Install the app and enter its exact package name.</string>
     <string name="control_key_hmac_only_label">HMAC-SHA256 only</string>
     <string name="control_create_button">Create</string>
     <string name="control_issued_title">Key generated</string>

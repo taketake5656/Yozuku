@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -28,17 +29,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
@@ -46,7 +46,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -57,10 +56,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.text.HtmlCompat
@@ -230,7 +229,6 @@ internal fun HomeScreen(
     val running = status.isRunning
     val adbPermission = status.permission
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
-    var moreOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
@@ -263,38 +261,11 @@ internal fun HomeScreen(
                             contentDescription = stringResource(R.string.settings_title)
                         )
                     }
-                    Box {
-                        IconButton(onClick = { moreOpen = true }) {
-                            ShizukuIcon(
-                                icon = R.drawable.ic_more_vert_24,
-                                contentDescription = null
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = moreOpen,
-                            onDismissRequest = { moreOpen = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_stop)) },
-                                leadingIcon = {
-                                    ShizukuIcon(R.drawable.ic_close_24, contentDescription = null)
-                                },
-                                onClick = {
-                                    moreOpen = false
-                                    onStop()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_about)) },
-                                leadingIcon = {
-                                    ShizukuIcon(R.drawable.ic_outline_info_24, contentDescription = null)
-                                },
-                                onClick = {
-                                    moreOpen = false
-                                    onAbout()
-                                }
-                            )
-                        }
+                    IconButton(onClick = onAbout) {
+                        ShizukuIcon(
+                            icon = R.drawable.ic_outline_info_24,
+                            contentDescription = stringResource(R.string.action_about)
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -418,7 +389,6 @@ internal fun HomeScreen(
                             HomeWirelessRow(
                                 index = wirelessIndex,
                                 count = count,
-                                localNetworkPermissionState = localNetworkPermissionState,
                                 onStartWirelessAdb = onStartWirelessAdb,
                                 compact = true
                             )
@@ -471,8 +441,7 @@ internal fun HomeScreen(
                                 localNetworkPermissionState.label
                             ),
                             showChevron = false,
-                            onClick = onRequestLocalNetworkPermission,
-                            trailing = {
+                            headerAction = {
                                 HomeRowButton(
                                     label = R.string.home_local_network_grant,
                                     icon = R.drawable.ic_settings_outline_24dp,
@@ -489,14 +458,13 @@ internal fun HomeScreen(
                         summary = diagnosticsSummary,
                         showChevron = false,
                         onClick = onOpenSmartLogs,
-                        trailing = {
-                            IconButton(onClick = { onCopyDiagnostics(diagnostics) }) {
-                                ShizukuIcon(
-                                    icon = R.drawable.ic_content_copy_24,
-                                    contentDescription = stringResource(R.string.home_diagnostics_copy),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                        headerAction = {
+                            HomeRowButton(
+                                label = R.string.home_diagnostics_copy,
+                                icon = R.drawable.ic_content_copy_24,
+                                onClick = { onCopyDiagnostics(diagnostics) },
+                                iconOnly = true
+                            )
                         }
                     )
                     HomeRow(
@@ -625,7 +593,7 @@ internal fun StatusHero(
                 }
             }
 
-            if (running) {
+            if (running && status.uid == 2000) {
                 HeroFactChip(
                     text = stringResource(
                         if (status.permission) R.string.home_hero_adb_full else R.string.home_hero_adb_limited
@@ -642,7 +610,7 @@ internal fun StatusHero(
                     onClick = cta.onClick,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .heightIn(min = 48.dp),
                     shape = MaterialTheme.shapes.extraLargeIncreased
                 ) {
                     ShizukuIcon(
@@ -761,44 +729,52 @@ internal fun HomeRow(
     enabled: Boolean = true,
     showChevron: Boolean = true,
     onClick: (() -> Unit)? = null,
-    trailing: @Composable (() -> Unit)? = null,
+    headerAction: @Composable (() -> Unit)? = null,
     compact: Boolean = false
 ) {
     SettingsItem(
         index = index,
         count = count,
         title = title,
-        modifier = modifier.then(if (enabled) Modifier else Modifier.alpha(0.56f)),
+        modifier = modifier,
+        enabled = enabled,
         icon = icon,
         summary = summary,
         showChevron = showChevron,
-        onClick = if (enabled) onClick else null,
-        trailing = trailing,
+        onClick = onClick,
+        headerAction = headerAction,
         compact = compact
     )
 }
 
 @Composable
-internal fun HomeRowButton(
+private fun HomeRowButton(
     @StringRes label: Int,
     @DrawableRes icon: Int,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    iconOnly: Boolean = false
 ) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 8.dp)
+    val text = stringResource(label)
+    val tint = if (iconOnly) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+    // Compose expands the touch target without reserving a button-height gap under the title.
+    Row(
+        modifier = Modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .widthIn(min = 48.dp)
+            .heightIn(min = 24.dp)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         ShizukuIcon(
             icon = icon,
-            contentDescription = null,
-            modifier = Modifier
-                .padding(end = 6.dp)
-                .size(18.dp)
+            contentDescription = if (iconOnly) text else null,
+            tint = tint,
+            modifier = Modifier.size(if (iconOnly) 20.dp else 18.dp)
         )
-        Text(
-            text = stringResource(label),
-            style = MaterialTheme.typography.labelLarge
-        )
+        if (!iconOnly) {
+            Text(text = text, color = tint, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
@@ -821,8 +797,7 @@ internal fun HomeRootRow(
             "Don't kill my app!"
         ),
         showChevron = false,
-        onClick = onStartRoot,
-        trailing = {
+        headerAction = {
             HomeRowButton(
                 label = if (restart) R.string.home_root_button_restart else R.string.home_root_button_start,
                 icon = if (restart) R.drawable.ic_server_restart else R.drawable.ic_server_start_24dp,
@@ -836,7 +811,6 @@ internal fun HomeRootRow(
 internal fun HomeWirelessRow(
     index: Int,
     count: Int,
-    localNetworkPermissionState: LocalNetworkPermissionState,
     onStartWirelessAdb: () -> Unit,
     compact: Boolean = false
 ) {
@@ -845,18 +819,6 @@ internal fun HomeWirelessRow(
     } else {
         htmlStringResource(R.string.home_wireless_adb_description_pre_11)
     }
-    val permissionLine = if (localNetworkPermissionState.required) {
-        stringResource(
-            if (localNetworkPermissionState.granted) {
-                R.string.home_local_network_granted
-            } else {
-                R.string.home_local_network_missing
-            },
-            localNetworkPermissionState.label
-        )
-    } else {
-        null
-    }
 
     HomeRow(
         index = index,
@@ -864,10 +826,9 @@ internal fun HomeWirelessRow(
         compact = compact,
         icon = R.drawable.ic_wadb_24,
         title = htmlStringResource(R.string.home_wireless_adb_title),
-        summary = listOfNotNull(body, permissionLine).joinToString("\n\n"),
+        summary = body,
         showChevron = false,
-        onClick = onStartWirelessAdb,
-        trailing = {
+        headerAction = {
             HomeRowButton(
                 label = R.string.home_root_button_start,
                 icon = R.drawable.ic_server_start_24dp,
@@ -930,7 +891,7 @@ internal fun HomeAdbCommandRow(
         summary = htmlStringResource(R.string.home_adb_description, Helps.ADB.get()),
         showChevron = false,
         onClick = onShowAdbCommand,
-        trailing = {
+        headerAction = {
             HomeRowButton(
                 label = R.string.home_adb_button_view_help,
                 icon = R.drawable.ic_help_outline_24dp,

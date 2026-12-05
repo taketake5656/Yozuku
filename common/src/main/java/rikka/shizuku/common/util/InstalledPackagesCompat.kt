@@ -51,8 +51,9 @@ object InstalledPackagesCompat {
                     appendLine(SmartLogEngine.stackTraceToString(error))
                 }
             )
-            SmartLogEngine.appendSnapshotToAllSpools(snap)
-        } catch (_: Throwable) {
+            SmartLogEngine.appendServerSnapshot(snap)
+        } catch (e: Throwable) {
+            Log.d(TAG, "Failed to append SmartLog snapshot for package lookup", e)
         }
     }
 
@@ -68,7 +69,8 @@ object InstalledPackagesCompat {
                 val method = packageManager.javaClass.getMethod("getInstalledPackagesAsUser", Int::class.java, Int::class.java)
                 val result = invoke(method, packageManager, flags.toInt(), userId)
                 return if (result == null) emptyList() else result as List<PackageInfo>
-            } catch (ignored: NoSuchMethodException) {
+            } catch (e: NoSuchMethodException) {
+                Log.d(TAG, "getInstalledPackagesAsUser not present, falling back to hidden API", e)
             } catch (e: Exception) {
                 Log.d(TAG, "getInstalledPackagesAsUser failed, falling back to hidden API", e)
             }

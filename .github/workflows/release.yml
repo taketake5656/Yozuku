@@ -11,6 +11,10 @@ on:
         description: "Require GitHub immutable releases for this tagged publish"
         type: boolean
         default: false
+      draft_tag:
+        description: "Optional tag name (e.g. v13.7.1-r66) to create a signed draft release from workflow_dispatch"
+        required: false
+        default: ""
   push:
     tags:
       - 'v*'
@@ -48,21 +52,22 @@ jobs:
             exit 1
           fi
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: 'recursive'
+          persist-credentials: false
           fetch-depth: 0
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: 'temurin'
           java-version: '21'
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
       - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
       - name: Install cargo-ndk
@@ -74,6 +79,7 @@ jobs:
           KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
           KEYSTORE_ALIAS_PASSWORD: ${{ secrets.KEYSTORE_ALIAS_PASSWORD }}
         run: |
+          umask 077
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEYSTORE_ALIAS" ] || [ -z "$KEYSTORE_ALIAS_PASSWORD" ]; then
             echo "::error::Signing secrets are not configured; refusing to build an unsigned release."
             exit 1
@@ -93,7 +99,7 @@ jobs:
             "build-tools;37.0.0" \
             "ndk;29.0.14206865"
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         with:
           dependency-graph: generate-and-submit
           build-scan-publish: true
@@ -107,10 +113,20 @@ jobs:
           echo 'org.gradle.parallel=true' >> gradle.properties
       - name: Build default release APK
         run: ./gradlew :manager:assembleRelease
+      - name: Resolve release name
+        env:
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+        run: |
+          RELEASE_NAME="${DRAFT_TAG:-$GITHUB_REF_NAME}"
+          if [[ -n "$DRAFT_TAG" && ! "$DRAFT_TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::Invalid draft_tag format: $DRAFT_TAG"
+            exit 1
+          fi
+          echo "RELEASE_NAME=$RELEASE_NAME" >> "$GITHUB_ENV"
       - name: Stage default APK
         run: |
           mkdir -p dist
-          cp out/apk/*-release.apk "dist/nightzuku-${GITHUB_REF_NAME}-release.apk"
+          cp out/apk/*-release.apk "dist/nightzuku-${RELEASE_NAME}-release.apk"
       - name: Generate stealth package id
         env:
           FIXED_STEALTH_ID: ${{ inputs.stealth_id }}
@@ -137,7 +153,10 @@ jobs:
         run: ./gradlew :manager:assembleRelease -Pnightzuku.applicationId="$STEALTH_ID"
       - name: Stage stealth APK
         run: |
-          cp out/apk/*-release.apk "dist/nightzuku-${GITHUB_REF_NAME}-stealth-$STEALTH_ID.apk"
+          cp out/apk/*-release.apk "dist/nightzuku-${RELEASE_NAME}-stealth-$STEALTH_ID.apk"
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f -- key.jks signing.properties
       - name: Verify APK identities
         run: |
           BT="$ANDROID_HOME/build-tools/37.0.0"
@@ -163,9 +182,9 @@ jobs:
         run: cp -- "$BUNDLE_PATH" dist/nightzuku-provenance.sigstore.json
 
       - name: Upload APKs and provenance
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: nightzuku-${{ github.ref_name }}-release
+          name: nightzuku-${{ env.RELEASE_NAME }}-release
           path: |
             dist/*.apk
             dist/nightzuku-provenance.sigstore.json
@@ -173,10 +192,16 @@ jobs:
           compression-level: 9
           overwrite: true
       - name: Publish GitHub release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.draft_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/nightzuku-provenance.sigstore.json \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          if [ -n "$DRAFT_TAG" ] && [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            gh release create "$RELEASE_NAME" dist/*.apk dist/nightzuku-provenance.sigstore.json \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nightzuku $RELEASE_NAME" --draft --generate-notes
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.apk dist/nightzuku-provenance.sigstore.json \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi

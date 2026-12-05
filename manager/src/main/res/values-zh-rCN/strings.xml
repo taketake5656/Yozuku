@@ -54,8 +54,6 @@
     <string name="home_wireless_adb_view_guide_button">分步指南</string>
     <string name="home_local_network_title">本地网络访问</string>
     <string name="home_local_network_description">在此 Android 版本上，无线调试需要 %1$s。</string>
-    <string name="home_local_network_granted">已授予 %1$s。</string>
-    <string name="home_local_network_missing">未授予 %1$s。</string>
     <string name="home_local_network_grant">授予访问权限</string>
     <string name="home_local_network_permission_denied">无线调试需要本地网络访问权限。</string>
     <string name="dialog_adb_discovery">正在搜索无线调试服务</string>
@@ -209,12 +207,11 @@
     <string name="starter_mode_adb_badge">无线 ADB (uid 2000)</string>
     <string name="starter_output_title">执行日志</string>
     <string name="starter_copy_log">复制日志</string>
-    <string name="app_management_search_hint">搜索应用名称或包名…</string>
+    <string name="app_management_search_hint">搜索应用…</string>
     <string name="app_management_search_empty">未找到匹配的应用。</string>
     <string name="app_management_section_native">原生通道 (Nightzuku API)</string>
     <string name="app_management_section_legacy">兼容通道 (Shizuku API)</string>
     <string name="app_management_search_clear">清除搜索</string>
-    <string name="app_management_hold_hint">长按应用 2 秒可打开深度权限控制</string>
     <string name="app_management_badge_native">原生通道</string>
     <string name="app_management_badge_legacy">兼容通道</string>
     <string name="app_control_title">深度应用控制</string>
@@ -369,6 +366,7 @@
     <string name="control_request_allow">允许</string>
     <string name="control_key_label_hint">密钥名称（如 Tasker）</string>
     <string name="control_key_package_hint">包名（可选）</string>
+    <string name="control_key_package_unverified">请安装该应用并输入其准确的软件包名称。</string>
     <string name="control_key_hmac_only_label">仅限 HMAC-SHA256</string>
     <string name="control_create_button">创建</string>
     <string name="control_issued_title">密钥已生成</string>

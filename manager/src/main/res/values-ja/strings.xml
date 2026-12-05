@@ -1,4 +1,7 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Empty like the default locale; keeps lint MissingTranslation quiet -->
+    <string name="translation_contributors" />
 
     <!-- Home - Status -->
     <string name="home_status_service_is_running">%1$s は実行中です</string>
@@ -33,14 +36,13 @@
     <string name="home_wireless_adb_view_guide_button">ステップガイド</string>
     <string name="home_local_network_title">ローカルネットワークへのアクセス</string>
     <string name="home_local_network_description">この Android バージョンでは、ワイヤレスデバッグに %1$s が必要です。</string>
-    <string name="home_local_network_granted">%1$s は許可されています。</string>
-    <string name="home_local_network_missing">%1$s が許可されていません。</string>
     <string name="home_local_network_grant">アクセスを許可</string>
     <string name="home_local_network_permission_denied">ワイヤレスデバッグにはローカルネットワークへのアクセスが必要です。</string>
 
     <!-- Adb -->
     <string name="dialog_adb_discovery">ワイヤレスデバッグサービスを検索中</string>
     <string name="dialog_adb_discovery_message">「開発者向けオプション」で「ワイヤレスデバッグ」を有効にしてください。「ワイヤレスデバッグ」はネットワークが変わると自動的に無効になります。\n\n注意:「開発者向けオプション」や「USB デバッグ」を無効にすると、Yozuku は停止します。</string>
+    <string name="dialog_adb_discovered_port">検出したポート: %1$d</string>
     <string name="dialog_adb_discovery_message_toggle_wireless_debugging">検索が終わらない場合は、「ワイヤレスデバッグ」を一度無効にしてから再度有効にしてみてください。</string>
     <string name="dialog_adb_port">ポート</string>
     <string name="dialog_adb_invalid_port">ポートは 1〜65535 の整数で指定してください。</string>
@@ -239,12 +241,11 @@
     <string name="starter_mode_adb_badge">ワイヤレス ADB（uid 2000）</string>
     <string name="starter_output_title">実行ログ</string>
     <string name="starter_copy_log">ログをコピー</string>
-    <string name="app_management_search_hint">アプリまたはパッケージを検索…</string>
+    <string name="app_management_search_hint">アプリを検索…</string>
     <string name="app_management_search_empty">一致するアプリが見つかりません。</string>
     <string name="app_management_section_native">ネイティブ接続（Nightzuku API）</string>
     <string name="app_management_section_legacy">従来の接続（Shizuku API）</string>
     <string name="app_management_search_clear">検索をクリア</string>
-    <string name="app_management_hold_hint">アプリを 2 秒長押しすると詳細な制御画面が開きます</string>
     <string name="app_management_badge_native">ネイティブ接続</string>
     <string name="app_management_badge_legacy">従来の接続</string>
     <string name="app_control_title">アプリの制御</string>
@@ -395,6 +396,7 @@
     <string name="control_request_allow">許可</string>
     <string name="control_key_label_hint">鍵の名前（例: Tasker）</string>
     <string name="control_key_package_hint">パッケージ（省略可）</string>
+    <string name="control_key_package_unverified">アプリをインストールし、そのパッケージ名を正確に入力してください。</string>
     <string name="control_key_hmac_only_label">HMAC-SHA256 のみ</string>
     <string name="control_create_button">作成</string>
     <string name="control_issued_title">鍵を生成しました</string>
@@ -410,6 +412,6 @@
     <string name="follow_system">システムに従う</string>
     <string name="dark_theme_on">常にオン</string>
     <string name="dark_theme_off">常にオフ</string>
-    <string name="dark_theme_auto_time">夜間</string>
-    <string name="dark_theme_auto_battery">「バッテリーセーバー」が有効なとき</string>
+    <string name="dark_theme_auto_time" tools:ignore="ExtraTranslation">夜間</string>
+    <string name="dark_theme_auto_battery" tools:ignore="ExtraTranslation">「バッテリーセーバー」が有効なとき</string>
 </resources>
