@@ -437,17 +437,16 @@ QPR1 安定版の GSI は、静的な分かれ方が Pixel の報告に最も近
   サーバーが動いている間（`UID 2000`）、
   `NightDogClient` は `AdbSettings.preProvisionForAutostart()` を呼び出して
   `adb_allowed_connection_time = 0` を保存し、ペア設定済みのキーが 7 日後に期限切れにならないようにします。
-- **ループバックを使わない構成とオフラインの補助の構成:**
-  - **外部の LAN / OpenWrt / PC の mDNS スターター**（`tools/nightzuku-lan-starter`）:
-    スマートフォンが自宅の Wi-Fi に接続すると `wlan0` 経由で接続します。Android の
-    Doze、`ACCESS_LOCAL_NETWORK`、将来のループバックの制限の影響を受けません。
-  - **ハイブリッドの Device Owner のブリッジ**（`DeviceOwnerBridge` +
-    `NightzukuDeviceAdminReceiver`）: 任意で有効にするオフラインの層で、Wi-Fi や ADB がなくても
-    コールドブートの再起動の後も残り、パッケージの管理、実行時の権限、
-    `Settings.Global.ADB_ENABLED` の維持を行います。
-  - 今後の QPR のリリースで `adbd` の localhost（`127.0.0.1`）が制限される可能性については、
-    [ループバックの制限についてのメモ](../adb-loopback-restriction-memo.md)
-    で今後の動向を追っています。
+- **先送りにした補助のプロトタイプ（`.future/` に保管。`r67` では無効で、出荷されない）:**
+  - 外部の LAN の mDNS スターター（`.future/nightzuku-lan-starter`）、Device Owner の
+    ブリッジのプロトタイプ（`.future/device-owner/`）、ループバックの制限についての調査メモ
+    （`.future/adb-loopback-restriction-memo.md`。日本語版は
+    [`.future/adb-loopback-restriction-memo.ja.md`](../../.future/adb-loopback-restriction-memo.ja.md)）は、
+    通常のビルドと CI の対象から外されています。
+  - 現在のリリースに残っているのは、表に出ない最小限の、以前の版からの回復用の仕組み
+    （`DeviceAdminRecovery` + `NightzukuDeviceAdminReceiver`）だけです。これにより、`r66` で
+    設定済みのデバイスは安全に更新でき、**設定 → セキュリティ** で権限の取り消しや所有権の移管ができます。
+    それ以外のデバイスでは、レシーバーは実行時に無効になり、有効にするための画面もありません。
 
 > 注: この節は、`d03716d3` より前のリビジョン `5668e79` の流れです。このフォークが取り込んだ r64 のコードには `d03716d3` が含まれていて、ADB で起動する設定のときは、`BootCompleteReceiver` が `LOCKED_BOOT_COMPLETED` を受け取ると `DirectBootStartService` を開始し、`BOOT_COMPLETED` ではその処理を引き継ぐか確認します（`BootCompleteReceiver.kt`）。ロック解除前の起動が実際に成功するかは、端末で確認していません。
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.delay
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.control.ControlPolicyStore
 import moe.shizuku.manager.ui.compose.AnimatedScreenContent
@@ -36,12 +37,18 @@ class SettingsActivity : AppActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val initialRoute: PhoneSettingsRoute = intent
+            ?.getStringExtra(EXTRA_CATEGORY)
+            ?.let { name -> SettingsCategory.entries.firstOrNull { it.name == name } }
+            ?.let { PhoneSettingsRoute.Category(it) }
+            ?: PhoneSettingsRoute.Root
+
         setContent {
             val state = rememberSettingsUiState(this)
             var phoneRoute by rememberSaveable(stateSaver = PhoneSettingsRouteSaver) {
-                mutableStateOf<PhoneSettingsRoute>(PhoneSettingsRoute.Root)
+                mutableStateOf(initialRoute)
             }
-            var secondarySubscreen by rememberSaveable {
+            var secondarySubscreen by rememberSaveable(stateSaver = SecondarySubscreenSaver) {
                 mutableStateOf(SecondarySubscreen.ROOT)
             }
 
@@ -107,6 +114,8 @@ class SettingsActivity : AppActivity() {
                                 onAccessPausedChange = { paused ->
                                     state.updateSecurityPolicy { it.copy(accessPaused = paused) }
                                 },
+                                adminStatus = state.adminStatus,
+                                onRevokeAdminClick = { state.showRevokeAdminDialog = true },
                                 languageSummary = languageSummary,
                                 onLanguageClick = { state.showLanguageDialog = true },
                                 nightModeSummary = nightSummary,
@@ -211,6 +220,10 @@ class SettingsActivity : AppActivity() {
                                         onSecuritySecondaryUsersChange = { allowed ->
                                             state.updateSecurityPolicy { it.copy(allowSecondaryUsers = allowed) }
                                         },
+                                        adminStatus = state.adminStatus,
+                                        canTransferOwnership = state.adminStatus.isOwner && state.transferTargets.isNotEmpty(),
+                                        onRevokeAdminClick = { state.showRevokeAdminDialog = true },
+                                        onTransferOwnershipClick = { state.showTransferPickerDialog = true },
                                         languageSummary = languageSummary,
                                         onLanguageClick = { state.showLanguageDialog = true },
                                         nightSummary = nightSummary,
@@ -260,5 +273,14 @@ class SettingsActivity : AppActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        DeviceAdminRecovery.refreshStatus(this)
+    }
+
+    companion object {
+        const val EXTRA_CATEGORY = "extra_category"
     }
 }

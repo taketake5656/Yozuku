@@ -23,7 +23,7 @@ Yozuku は、許可したアプリが Binder を通じてシステム API を呼
 
 Yozuku は Android 7.1 以降で動きます。起動の方法はデバイスと Android のバージョンによって異なります。互換性、ペア設定、起動時の自動起動については、[セットアップガイド](https://github.com/kerneldroid/Nightzuku/wiki/Getting-Started)（上流の Wiki、英語）を参照してください。
 
-Googlebook への対応は、上流の `dev` ブランチで試験的に行われているものです（このフォークには r66 の取り込みで入りました）。自動のチェックは通っていますが、実機の Googlebook での確認はまだです。[Googlebook のガイド](docs/googlebook.md)
+Googlebook OS への対応は、上流の `dev` ブランチで確認済みです（gbOS86 で、ワイヤレスデバッグと KernelSU を使って確認）。このフォークには r66 の取り込みで入りました（このフォークでは Googlebook の実機では確かめていません）。[Googlebook のガイド](docs/googlebook.md)
 
 ## 機能
 

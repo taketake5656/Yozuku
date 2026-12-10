@@ -15,8 +15,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -66,7 +69,9 @@ import androidx.core.text.HtmlCompat
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.model.ServiceStatus
+import moe.shizuku.manager.settings.adminRoleStatusRes
 import moe.shizuku.manager.ui.compose.SettingsItem
 import moe.shizuku.manager.ui.compose.SettingsSectionHeader
 import moe.shizuku.manager.ui.compose.ShizukuIcon
@@ -96,10 +101,12 @@ internal fun HomeScreen(
     serviceResource: Resource<ServiceStatus>?,
     grantedResource: Resource<Int>?,
     localNetworkPermissionState: LocalNetworkPermissionState,
+    adminStatus: DeviceAdminRecovery.AdminStatus = DeviceAdminRecovery.AdminStatus(),
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
+    onOpenSecuritySettings: () -> Unit = onSettings,
     onAbout: () -> Unit,
     onStop: () -> Unit,
     onManageApps: () -> Unit,
@@ -176,10 +183,12 @@ internal fun HomeScreen(
             serviceResource = serviceResource,
             grantedResource = grantedResource,
             localNetworkPermissionState = localNetworkPermissionState,
+            adminStatus = adminStatus,
             isPrimaryUser = isPrimaryUser,
             isRooted = isRooted,
             onRefresh = onRefresh,
             onSettings = onSettings,
+            onOpenSecuritySettings = onOpenSecuritySettings,
             onAbout = onAbout,
             onStop = onStop,
             onManageApps = onManageApps,
@@ -203,10 +212,12 @@ internal fun HomeScreen(
     serviceResource: Resource<ServiceStatus>?,
     grantedResource: Resource<Int>?,
     localNetworkPermissionState: LocalNetworkPermissionState,
+    adminStatus: DeviceAdminRecovery.AdminStatus = DeviceAdminRecovery.AdminStatus(),
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
+    onOpenSecuritySettings: () -> Unit = onSettings,
     onAbout: () -> Unit,
     onStop: () -> Unit,
     onManageApps: () -> Unit,
@@ -233,9 +244,6 @@ internal fun HomeScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
     val smartLogState by SmartLogManager.uiState.collectAsState()
-    val diagnostics = remember(status, grantedCount, localNetworkPermissionState, smartLogState) {
-        buildDiagnostics(context, status, grantedCount, localNetworkPermissionState)
-    }
     val diagnosticsSummary = remember(status, grantedCount, localNetworkPermissionState, smartLogState) {
         buildDiagnosticsCardSummary(context, status, grantedCount, localNetworkPermissionState, smartLogState)
     }
@@ -305,17 +313,48 @@ internal fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                StatusHero(
-                    serviceResource = serviceResource,
-                    status = status,
-                    isPrimaryUser = isPrimaryUser,
-                    isRooted = isRooted,
-                    canUseWirelessAdb = canUseWirelessAdb,
-                    onStop = onStop,
-                    onStartRoot = onStartRoot,
-                    onStartWirelessAdb = onStartWirelessAdb,
-                    onShowAdbCommand = onShowAdbCommand
-                )
+                if (adminStatus.isActive) {
+                    val innerCorner = MaterialTheme.shapes.extraSmall.topStart
+                    val heroTopShape = MaterialTheme.shapes.extraExtraLarge.copy(
+                        bottomStart = innerCorner,
+                        bottomEnd = innerCorner
+                    )
+                    val adminBottomShape = MaterialTheme.shapes.extraExtraLarge.copy(
+                        topStart = innerCorner,
+                        topEnd = innerCorner
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        StatusHero(
+                            serviceResource = serviceResource,
+                            status = status,
+                            isPrimaryUser = isPrimaryUser,
+                            isRooted = isRooted,
+                            canUseWirelessAdb = canUseWirelessAdb,
+                            shape = heroTopShape,
+                            onStop = onStop,
+                            onStartRoot = onStartRoot,
+                            onStartWirelessAdb = onStartWirelessAdb,
+                            onShowAdbCommand = onShowAdbCommand
+                        )
+                        DeviceAdminActiveCard(
+                            role = adminStatus.role,
+                            shape = adminBottomShape,
+                            onOpenSecuritySettings = onOpenSecuritySettings
+                        )
+                    }
+                } else {
+                    StatusHero(
+                        serviceResource = serviceResource,
+                        status = status,
+                        isPrimaryUser = isPrimaryUser,
+                        isRooted = isRooted,
+                        canUseWirelessAdb = canUseWirelessAdb,
+                        onStop = onStop,
+                        onStartRoot = onStartRoot,
+                        onStartWirelessAdb = onStartWirelessAdb,
+                        onShowAdbCommand = onShowAdbCommand
+                    )
+                }
             }
 
             if (adbPermission) {
@@ -462,7 +501,19 @@ internal fun HomeScreen(
                             HomeRowButton(
                                 label = R.string.home_diagnostics_copy,
                                 icon = R.drawable.ic_content_copy_24,
-                                onClick = { onCopyDiagnostics(diagnostics) },
+                                onClick = {
+                                    scope.launch {
+                                        val report = withContext(Dispatchers.IO) {
+                                            buildDiagnostics(
+                                                context,
+                                                status,
+                                                grantedCount,
+                                                localNetworkPermissionState
+                                            )
+                                        }
+                                        onCopyDiagnostics(report)
+                                    }
+                                },
                                 iconOnly = true
                             )
                         }
@@ -497,6 +548,7 @@ internal fun StatusHero(
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     canUseWirelessAdb: Boolean,
+    shape: Shape = MaterialTheme.shapes.extraExtraLarge,
     onStop: () -> Unit,
     onStartRoot: () -> Unit,
     onStartWirelessAdb: () -> Unit,
@@ -531,7 +583,7 @@ internal fun StatusHero(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraExtraLarge,
+        shape = shape,
         color = container,
         tonalElevation = 0.dp
     ) {
@@ -698,6 +750,62 @@ internal fun AdbLimitedCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.home_adb_button_view_help))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DeviceAdminActiveCard(
+    role: DeviceAdminRecovery.AdminRole,
+    shape: Shape = MaterialTheme.shapes.extraLargeIncreased,
+    onOpenSecuritySettings: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShizukuIcon(
+                    icon = R.drawable.ic_warning_24,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(adminRoleStatusRes(role)),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.home_device_admin_active_summary),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            Button(
+                onClick = onOpenSecuritySettings,
+                shape = MaterialTheme.shapes.largeIncreased,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                ShizukuIcon(
+                    icon = R.drawable.ic_shield_24,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.home_device_admin_manage))
             }
         }
     }
@@ -930,6 +1038,7 @@ internal fun buildServiceSummary(context: android.content.Context, status: Servi
     return htmlToPlainText(raw)
 }
 
+@androidx.annotation.WorkerThread
 internal fun buildDiagnostics(
     context: android.content.Context,
     status: ServiceStatus,

@@ -31,6 +31,9 @@ internal class PermissionGrantCoordinator(
     },
     private val syncRuntimePermissions: (uid: Int, allowed: Boolean) -> Unit = { uid, allowed ->
         defaultSyncRuntimePermissionsForUid(uid, allowed)
+    },
+    private val onPermissionGrantedForUid: (uid: Int) -> Unit = { uid ->
+        BinderSender.dispatchToUid(uid)
     }
 ) {
 
@@ -170,6 +173,9 @@ internal class PermissionGrantCoordinator(
             pushPermissionState(record, false, caps)
         }
         syncRuntimePermissions(uid, true)
+        if (!paused) {
+            onPermissionGrantedForUid(uid)
+        }
     }
 
     internal fun setOneTimeGrantForUid(uid: Int, enabled: Boolean) {
@@ -198,6 +204,9 @@ internal class PermissionGrantCoordinator(
             }
             syncRuntimePermissions(uid, true)
         }
+        if (!paused) {
+            onPermissionGrantedForUid(uid)
+        }
     }
 
     internal fun setAccessPaused(paused: Boolean) {
@@ -205,7 +214,9 @@ internal class PermissionGrantCoordinator(
         configManager.setAccessPaused(paused)
         userServiceManager.setAccessPaused(paused)
 
+        val activeClientUids = HashSet<Int>()
         for (record in clientManager.getActiveClients()) {
+            activeClientUids.add(record.uid)
             val entry = configManager.find(record.uid)
             val tempGrant = isTemporaryGrantActive(record.uid)
             val allowed = !paused && (entry?.isAllowed() == true || tempGrant)
@@ -213,6 +224,20 @@ internal class PermissionGrantCoordinator(
             val caps = TransactGuard.effectiveCapabilities(entry, paused, tempGrant)
             record.allowed = allowed
             pushPermissionState(record, denied, caps)
+        }
+        if (!paused) {
+            val authorizedUids = LinkedHashSet<Int>()
+            configManager.allowedUids()?.let { authorizedUids.addAll(it) }
+            for (uid in accessTimerExpiry.keys) {
+                if (getAccessTimerRemainingMs(uid) > 0L) {
+                    authorizedUids.add(uid)
+                }
+            }
+            for (uid in authorizedUids) {
+                if (uid !in activeClientUids) {
+                    onPermissionGrantedForUid(uid)
+                }
+            }
         }
     }
 
@@ -284,6 +309,9 @@ internal class PermissionGrantCoordinator(
      * grant, pushes the updated state to live clients, and tears down running UserServices for that UID.
      */
     internal fun reconcileRuntimePermissionRevocations() {
+        if (!Android17Compat.isPermissionOwnedAsDangerous(ServerConstants.PERMISSION, ManagerIdentity.packageName)) {
+            return
+        }
         for (uid in configManager.allowedUids()) {
             val packages = configManager.packagesForUid(uid)
             if (packages.isEmpty()) continue
@@ -358,6 +386,9 @@ internal class PermissionGrantCoordinator(
         internal const val PROMPT_ANSWER_WINDOW_MS = 5 * 60 * 1000L
 
         private fun defaultSyncRuntimePermissionsForUid(uid: Int, allowed: Boolean) {
+            if (!Android17Compat.isPermissionOwnedAsDangerous(ServerConstants.PERMISSION, ManagerIdentity.packageName)) {
+                return
+            }
             val userId = UserHandleCompat.getUserId(uid)
             for (packageName in PackageManagerApis.getPackagesForUidNoThrow(uid)) {
                 val pi = Android17Compat.getPackageInfo(

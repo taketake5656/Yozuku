@@ -20,7 +20,7 @@ Yozuku is an Android service that lets authorized apps call system APIs through 
 
 Yozuku requires Android 7.1 or later. Startup options vary by device and Android version. See the [setup guide](https://github.com/kerneldroid/Nightzuku/wiki/Getting-Started) for compatibility, pairing, and start-on-boot instructions.
 
-Googlebook compatibility is experimental on `dev`. Automated checks passed. Physical Googlebook testing is still pending. [Googlebook guide](docs/googlebook.en.md)
+Googlebook OS support is verified on `dev` (tested on gbOS86 with Wireless debugging and KernelSU). [Googlebook guide](docs/googlebook.en.md)
 
 ## Features
 

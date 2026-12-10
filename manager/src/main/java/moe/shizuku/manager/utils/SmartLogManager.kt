@@ -719,6 +719,7 @@ object SmartLogManager {
     /**
      * Builds the comprehensive Smart Log report for display in the dialog or copying to clipboard.
      */
+    @androidx.annotation.WorkerThread
     @JvmStatic
     fun buildFullReport(
         context: Context,
@@ -743,7 +744,14 @@ object SmartLogManager {
             appendLine("SELinux: ${status.seContext ?: "unknown"}")
             appendLine("ADB permission: ${if (status.permission) "full" else "limited"}")
             appendLine("Authorized apps: $grantedCount")
+            val adminStatus = moe.shizuku.manager.admin.DeviceAdminRecovery.getAdminStatus(context)
             appendLine("Local network: $localNetworkLabel")
+            if (adminStatus.isActive || adminStatus.receiverEnabled) {
+                appendLine(
+                    "Device admin: ${adminStatus.role.name.lowercase()} " +
+                        "(receiver=${if (adminStatus.receiverEnabled) "enabled" else "disabled"})"
+                )
+            }
             appendLine("Captured error snapshots: ${state.snapshots.size} (total events: ${state.totalErrorEvents})")
         }.trim()
 

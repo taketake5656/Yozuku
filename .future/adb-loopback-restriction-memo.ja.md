@@ -1,6 +1,6 @@
 # メモ: デバイス内からの ADB のループバック（`127.0.0.1`）接続が制限される可能性について
 
-**日本語** | [English](adb-loopback-restriction-memo.en.md)
+**日本語** | [English](adb-loopback-restriction-memo.md)
 
 > **状況:** 上流（Google）で議論されているだけの段階です。2026 年 11 月の時点で、AOSP の方針として決まったものでも、出荷されたコミットでもありません。今後の Android 17/18 の QPR のビルドを調べるときの参考として残しています。
 
@@ -31,12 +31,14 @@ Android 17/18 の新しい QPR や Canary のイメージを調べるときは�
 
 ## ループバックが禁止されても使える、root を使わない方法
 
-1. **LAN 上の外部の機器 / OpenWrt / PC からの mDNS による起動（`tools/nightzuku-lan-starter`）:** ADB Wi-Fi 2.0 が `_adb-tls-connect._tcp` を通知したときに、`wlan0` 経由で（`127.0.0.1` ではなく）接続し、`libshizuku.so` を起動します。
-2. **Device Owner のブリッジ（`DeviceOwnerBridge` / `NightzukuDeviceAdminReceiver`）:** `adb shell dpm set-device-owner` で一度だけ設定します。対応している Device Owner の操作は、再起動をまたいでオフラインで使えます。
+1. **LAN 上の外部の機器 / OpenWrt / PC からの mDNS による起動（`.future/nightzuku-lan-starter`）:** ADB Wi-Fi 2.0 が `_adb-tls-connect._tcp` を通知したときに、`wlan0` 経由で（`127.0.0.1` ではなく）接続し、`libshizuku.so` を起動します。今は先送りにしていて、CI ではビルドしていません。
+2. **Device Owner のブリッジ（`.future/device-owner/DeviceOwnerBridge.kt`）:** 先送りにした、オフラインで動く `DevicePolicyManager` の層です（通常のビルドには入っていません）。通常のビルドに残っているのは、表に出ない最小限の回復用の仕組み（`DeviceAdminRecovery`）だけで、`r66` で設定済みのデバイスが所有権を安全に取り消したり移管したりできるようにするためのものです。
 3. **USB-C の ADB ホスト（ESP32-S3 / 別の Android デバイス）:** `/data/misc/adb/adb_keys` に事前に許可した鍵を置き、`usb-ffs` で接続して、Wi-Fi もループバックも使わずに `libshizuku.so` を起動します。
 4. **root（`su`）/ PC につないだ状態（`adb shell`）:** これまでどおりの基本の方法です。
 
-> 注: 3 の USB-C の ADB ホスト（ESP32-S3 など）の機器やファームウェアは、このリポジトリには含まれていません。リポジトリにあるのは 1 の `tools/nightzuku-lan-starter` と、2 の `DeviceOwnerBridge` です。
+> 注: 3 の USB-C の ADB ホスト（ESP32-S3 など）の機器やファームウェアは、このリポジトリには含まれていません。1 の `nightzuku-lan-starter` と 2 の `DeviceOwnerBridge` は、上流の r67 で `.future/` に移され、ビルドの対象から外されました。
+
+> 注: このメモは上流の r67 で `docs/` から `.future/` に移されました。このフォークでは英語の原文を `adb-loopback-restriction-memo.md`、日本語版を `adb-loopback-restriction-memo.ja.md` として置いています。
 
 ## 参考資料
 

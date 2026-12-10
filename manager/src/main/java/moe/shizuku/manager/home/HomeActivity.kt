@@ -20,13 +20,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.management.ApplicationManagementActivity
 import moe.shizuku.manager.management.appsViewModel
@@ -78,11 +82,13 @@ abstract class HomeActivity : AppActivity() {
         super.onCreate(savedInstanceState)
 
         SmartLogManager.syncAll(this)
+        DeviceAdminRecovery.refreshStatus(this)
 
         setContent {
             val serviceResource by homeModel.serviceStatus.observeAsState()
             val grantedResource by appsModel.grantedCount.observeAsState()
             val smartLogState by SmartLogManager.uiState.collectAsState()
+            val adminStatus by DeviceAdminRecovery.status.collectAsState()
             val localNetworkPermissionState = remember(permissionRefreshTick.intValue) {
                 buildLocalNetworkPermissionState()
             }
@@ -120,13 +126,21 @@ abstract class HomeActivity : AppActivity() {
                         serviceResource = serviceResource,
                         grantedResource = grantedResource,
                         localNetworkPermissionState = localNetworkPermissionState,
+                        adminStatus = adminStatus,
                         isPrimaryUser = EnvironmentUtils.canStartServer(this@HomeActivity),
                         isRooted = EnvironmentUtils.isRooted(),
                         onRefresh = {
                             checkServerStatus()
                             appsModel.load()
+                            DeviceAdminRecovery.refreshStatus(this@HomeActivity)
                         },
                         onSettings = { startActivity(Intent(this@HomeActivity, SettingsActivity::class.java)) },
+                        onOpenSecuritySettings = {
+                            startActivity(
+                                Intent(this@HomeActivity, SettingsActivity::class.java)
+                                    .putExtra(SettingsActivity.EXTRA_CATEGORY, "SECURITY")
+                            )
+                        },
                         onAbout = { showAboutDialog = true },
                         onStop = { showStopDialog = true },
                         onManageApps = { startActivity(Intent(this@HomeActivity, ApplicationManagementActivity::class.java)) },
@@ -277,18 +291,34 @@ abstract class HomeActivity : AppActivity() {
                     if (smartLogState.shouldShowRecoveryDialog || showManualSmartLogDialog) {
                         val currentStatus = serviceResource?.data ?: moe.shizuku.manager.model.ServiceStatus()
                         val currentGranted = grantedResource?.data ?: 0
-                        val fullSmartLog = remember(
+                        val initialSummary = remember(
                             currentStatus,
                             currentGranted,
                             localNetworkPermissionState,
                             smartLogState
                         ) {
-                            buildDiagnostics(
+                            buildDiagnosticsCardSummary(
                                 this@HomeActivity,
                                 currentStatus,
                                 currentGranted,
-                                localNetworkPermissionState
+                                localNetworkPermissionState,
+                                smartLogState
                             )
+                        }
+                        val fullSmartLog by produceState(
+                            initialValue = initialSummary,
+                            key1 = currentStatus,
+                            key2 = currentGranted,
+                            key3 = Triple(localNetworkPermissionState, smartLogState, showManualSmartLogDialog)
+                        ) {
+                            value = withContext(Dispatchers.IO) {
+                                buildDiagnostics(
+                                    this@HomeActivity,
+                                    currentStatus,
+                                    currentGranted,
+                                    localNetworkPermissionState
+                                )
+                            }
                         }
                         SmartLogRecoveryDialog(
                             logText = fullSmartLog,
@@ -335,6 +365,7 @@ abstract class HomeActivity : AppActivity() {
         // made there must be visible without a manual pull-to-refresh.
         appsModel.load()
         SmartLogManager.syncAll(this)
+        DeviceAdminRecovery.refreshStatus(this)
         permissionRefreshTick.intValue++
     }
 

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.wear.compose.material3.Text as WearText
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import moe.shizuku.manager.R
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.ui.compose.WearScreenScaffold
 import moe.shizuku.manager.ui.compose.WearScreenTitle
 
@@ -49,6 +51,8 @@ fun WearSettingsScreen(
     serverRunning: Boolean,
     accessPaused: Boolean,
     onAccessPausedChange: (Boolean) -> Unit,
+    adminStatus: DeviceAdminRecovery.AdminStatus,
+    onRevokeAdminClick: () -> Unit,
     languageSummary: String,
     onLanguageClick: () -> Unit,
     nightModeSummary: String,
@@ -176,6 +180,23 @@ fun WearSettingsScreen(
                         transformation = SurfaceTransformation(transformationSpec),
                         label = { WearText(pauseAccessTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         icon = { WearIcon(Icons.Rounded.Shield, contentDescription = null) }
+                    )
+                }
+            }
+
+            if (adminStatus.isActive) {
+                item {
+                    val revokeTitle = stringResource(adminRevokeTitleRes(adminStatus.role))
+                    val roleSummary = stringResource(adminRoleStatusRes(adminStatus.role))
+                    WearFilledTonalButton(
+                        onClick = onRevokeAdminClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        icon = { WearIcon(Icons.Rounded.Warning, contentDescription = null) },
+                        label = { WearText(revokeTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        secondaryLabel = { WearText(roleSummary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     )
                 }
             }

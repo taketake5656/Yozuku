@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import android.text.TextUtils
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
@@ -19,6 +20,7 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,11 +34,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.LANGUAGE
 import moe.shizuku.manager.ShizukuSettings.NIGHT_MODE
 import moe.shizuku.manager.adb.AdbSettings
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.app.ThemeHelper
 import moe.shizuku.manager.app.ThemeHelper.KEY_BLACK_NIGHT_THEME
 import moe.shizuku.manager.app.ThemeHelper.KEY_USE_SYSTEM_COLOR
@@ -100,6 +104,14 @@ internal enum class SecondarySubscreen(val depth: Int) {
     ROOT(0),
     LAB_FEATURES(1)
 }
+
+// Save by name instead of letting rememberSaveable store the enum as Serializable:
+// Java deserialization of an enum reflectively calls values(), which R8 may strip
+// in release builds, crashing state restoration after process death.
+internal val SecondarySubscreenSaver = androidx.compose.runtime.saveable.Saver<SecondarySubscreen, String>(
+    save = { it.name },
+    restore = { name -> SecondarySubscreen.entries.firstOrNull { it.name == name } ?: SecondarySubscreen.ROOT }
+)
 
 internal val PhoneSettingsRouteSaver = androidx.compose.runtime.saveable.Saver<PhoneSettingsRoute, String>(
     save = { route ->
@@ -193,6 +205,13 @@ internal class SettingsUiState(
     var securityPolicy by mutableStateOf(SecurityPolicyClient.getSecurityPolicy() ?: SecurityPolicyState())
     var deviceUsers by mutableStateOf(SecurityPolicyClient.getDeviceUsers())
 
+    var adminStatus by mutableStateOf(DeviceAdminRecovery.refreshStatus(context))
+    var transferTargets by mutableStateOf<List<DeviceAdminRecovery.TransferTarget>>(emptyList())
+    var showRevokeAdminDialog by mutableStateOf(false)
+    var showTransferPickerDialog by mutableStateOf(false)
+    var pendingTransferTarget by mutableStateOf<DeviceAdminRecovery.TransferTarget?>(null)
+    var adminActionInFlight by mutableStateOf(false)
+
     var recreateTick by mutableIntStateOf(0)
 
     val isAnyDialogOpen: Boolean
@@ -202,7 +221,82 @@ internal class SettingsUiState(
             showBootTimeoutDialog ||
             showBootRetriesDialog ||
             showAdbTcpPortDialog ||
-            showDeliveryModeDialog
+            showDeliveryModeDialog ||
+            showRevokeAdminDialog ||
+            showTransferPickerDialog ||
+            pendingTransferTarget != null
+
+    fun refreshAdminState() {
+        val updated = DeviceAdminRecovery.refreshStatus(context)
+        adminStatus = updated
+        if (updated.isOwner) {
+            coroutineScope.launch {
+                transferTargets = withContext(Dispatchers.IO) {
+                    DeviceAdminRecovery.getEligibleTransferTargets(context)
+                }
+            }
+        } else {
+            transferTargets = emptyList()
+        }
+    }
+
+    fun confirmRevokeDeviceAdmin() {
+        if (adminActionInFlight) return
+        adminActionInFlight = true
+        coroutineScope.launch {
+            try {
+                val result = DeviceAdminRecovery.revokeOwnershipOrAdminAndSettle(context)
+                showRevokeAdminDialog = false
+                refreshAdminState()
+                val feedback = when (result) {
+                    is DeviceAdminRecovery.RevokeResult.Success -> when (result.previousRole) {
+                        DeviceAdminRecovery.AdminRole.DEVICE_OWNER ->
+                            context.getString(R.string.settings_device_admin_revoked_device_owner)
+                        DeviceAdminRecovery.AdminRole.PROFILE_OWNER ->
+                            context.getString(R.string.settings_device_admin_revoked_profile_owner)
+                        else ->
+                            context.getString(R.string.settings_device_admin_revoked_admin)
+                    }
+                    is DeviceAdminRecovery.RevokeResult.ManagedProfileUnsupported ->
+                        context.getString(R.string.settings_device_admin_revoke_managed_profile_error)
+                    is DeviceAdminRecovery.RevokeResult.Failed ->
+                        context.getString(R.string.settings_device_admin_revoke_failed, result.reason)
+                    DeviceAdminRecovery.RevokeResult.NotActive ->
+                        context.getString(R.string.settings_device_admin_revoked_admin)
+                }
+                Toast.makeText(context, feedback, Toast.LENGTH_LONG).show()
+            } finally {
+                adminActionInFlight = false
+            }
+        }
+    }
+
+    fun confirmTransferOwnership(target: DeviceAdminRecovery.TransferTarget) {
+        if (adminActionInFlight) return
+        adminActionInFlight = true
+        coroutineScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    DeviceAdminRecovery.transferOwnership(context, target.componentName)
+                }
+                pendingTransferTarget = null
+                refreshAdminState()
+                val feedback = when (result) {
+                    is DeviceAdminRecovery.TransferResult.Success ->
+                        context.getString(R.string.settings_device_admin_transfer_success, target.appLabel)
+                    is DeviceAdminRecovery.TransferResult.Failed ->
+                        context.getString(R.string.settings_device_admin_transfer_failed, result.reason)
+                    DeviceAdminRecovery.TransferResult.UnsupportedApi ->
+                        context.getString(R.string.settings_device_admin_transfer_failed, "Android 9+ required")
+                    DeviceAdminRecovery.TransferResult.NotOwner ->
+                        context.getString(R.string.settings_device_admin_transfer_failed, "Not active owner")
+                }
+                Toast.makeText(context, feedback, Toast.LENGTH_LONG).show()
+            } finally {
+                adminActionInFlight = false
+            }
+        }
+    }
 
     fun refreshSecurityState() {
         val running = SecurityPolicyClient.isServerAvailable()
@@ -213,6 +307,7 @@ internal class SettingsUiState(
         } else {
             deviceUsers = emptyList()
         }
+        refreshAdminState()
     }
 
     fun updateSecurityPolicy(transform: (SecurityPolicyState) -> SecurityPolicyState) {
@@ -303,7 +398,48 @@ internal fun rememberSettingsUiState(context: Context): SettingsUiState {
         }
     }
 
+    LaunchedEffect(state) {
+        DeviceAdminRecovery.status.collect { latest ->
+            state.adminStatus = latest
+            if (latest.isOwner) {
+                state.transferTargets = withContext(Dispatchers.IO) {
+                    DeviceAdminRecovery.getEligibleTransferTargets(context)
+                }
+            } else {
+                state.transferTargets = emptyList()
+            }
+        }
+    }
+
     return state
+}
+
+@StringRes
+internal fun adminRoleStatusRes(role: DeviceAdminRecovery.AdminRole): Int = when (role) {
+    DeviceAdminRecovery.AdminRole.DEVICE_OWNER -> R.string.settings_device_admin_role_device_owner
+    DeviceAdminRecovery.AdminRole.PROFILE_OWNER -> R.string.settings_device_admin_role_profile_owner
+    else -> R.string.settings_device_admin_role_device_admin
+}
+
+@StringRes
+internal fun adminRevokeTitleRes(role: DeviceAdminRecovery.AdminRole): Int = when (role) {
+    DeviceAdminRecovery.AdminRole.DEVICE_OWNER -> R.string.settings_device_admin_revoke_device_owner_title
+    DeviceAdminRecovery.AdminRole.PROFILE_OWNER -> R.string.settings_device_admin_revoke_profile_owner_title
+    else -> R.string.settings_device_admin_revoke_admin_title
+}
+
+@StringRes
+internal fun adminRevokeSummaryRes(role: DeviceAdminRecovery.AdminRole): Int = when (role) {
+    DeviceAdminRecovery.AdminRole.DEVICE_OWNER,
+    DeviceAdminRecovery.AdminRole.PROFILE_OWNER -> R.string.settings_device_admin_revoke_summary
+    else -> R.string.settings_device_admin_revoke_admin_summary
+}
+
+@StringRes
+internal fun adminRevokeConfirmMessageRes(role: DeviceAdminRecovery.AdminRole): Int = when (role) {
+    DeviceAdminRecovery.AdminRole.DEVICE_OWNER,
+    DeviceAdminRecovery.AdminRole.PROFILE_OWNER -> R.string.settings_device_admin_revoke_confirm_message
+    else -> R.string.settings_device_admin_revoke_admin_confirm_message
 }
 
 @Composable

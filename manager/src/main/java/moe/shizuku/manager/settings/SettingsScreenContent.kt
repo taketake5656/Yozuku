@@ -117,6 +117,7 @@ private fun PhoneSettingsRootScreen(
         stringResource(R.string.tv_state_off)
     }
     val securityStatus = when {
+        state.adminStatus.isActive -> stringResource(adminRoleStatusRes(state.adminStatus.role))
         !state.serverRunning -> stringResource(R.string.settings_security_server_stopped_title)
         state.securityPolicy.accessPaused -> stringResource(R.string.settings_security_status_paused)
         else -> stringResource(R.string.settings_security_status_active)
@@ -522,6 +523,38 @@ private fun SecurityCategorySection(state: SettingsUiState) {
                 }
             }
         }
+
+        if (state.adminStatus.isActive) {
+            DeviceAdminSection(state)
+        }
+    }
+}
+
+@Composable
+private fun DeviceAdminSection(state: SettingsUiState) {
+    val canTransfer = state.adminStatus.isOwner && state.transferTargets.isNotEmpty()
+    val itemCount = if (canTransfer) 2 else 1
+    SettingsSection(stringResource(R.string.settings_security_section_device_admin)) {
+        SettingsItem(
+            index = 0,
+            count = itemCount,
+            icon = R.drawable.ic_warning_24,
+            title = stringResource(adminRevokeTitleRes(state.adminStatus.role)),
+            summary = stringResource(adminRevokeSummaryRes(state.adminStatus.role)),
+            enabled = !state.adminActionInFlight,
+            onClick = { state.showRevokeAdminDialog = true }
+        )
+        if (canTransfer) {
+            SettingsItem(
+                index = 1,
+                count = itemCount,
+                icon = R.drawable.ic_shield_24,
+                title = stringResource(R.string.settings_device_admin_transfer_title),
+                summary = stringResource(R.string.settings_device_admin_transfer_summary),
+                enabled = !state.adminActionInFlight,
+                onClick = { state.showTransferPickerDialog = true }
+            )
+        }
     }
 }
 
@@ -825,6 +858,77 @@ internal fun SettingsDialogsHost(
                 }
             )
         }
+    }
+
+    if (state.showRevokeAdminDialog) {
+        PlatformConfirmDialog(
+            isWatch = isWatch,
+            isTv = isTv,
+            title = stringResource(adminRevokeTitleRes(state.adminStatus.role)),
+            message = stringResource(adminRevokeConfirmMessageRes(state.adminStatus.role)),
+            confirmLabel = stringResource(R.string.settings_device_admin_revoke_action),
+            confirmEnabled = !state.adminActionInFlight,
+            onDismiss = {
+                if (!state.adminActionInFlight) {
+                    state.showRevokeAdminDialog = false
+                }
+            },
+            onConfirm = { state.confirmRevokeDeviceAdmin() }
+        )
+    }
+
+    if (state.showTransferPickerDialog) {
+        val targets = state.transferTargets
+        if (targets.isEmpty()) {
+            state.showTransferPickerDialog = false
+        } else {
+            val targetChoices = targets.map { target ->
+                ChoiceOption(
+                    title = target.appLabel,
+                    summary = target.componentName.flattenToShortString(),
+                    icon = R.drawable.ic_shield_24
+                )
+            }
+            PlatformChoiceDialog(
+                isWatch = isWatch,
+                isTv = isTv,
+                title = stringResource(R.string.settings_device_admin_transfer_picker_title),
+                choices = targetChoices,
+                selectedIndex = -1,
+                onDismiss = { state.showTransferPickerDialog = false },
+                onSelect = { index ->
+                    state.showTransferPickerDialog = false
+                    targets.getOrNull(index)?.let { chosen ->
+                        state.pendingTransferTarget = chosen
+                    }
+                }
+            )
+        }
+    }
+
+    val pendingTarget = state.pendingTransferTarget
+    if (pendingTarget != null) {
+        PlatformConfirmDialog(
+            isWatch = isWatch,
+            isTv = isTv,
+            title = stringResource(
+                R.string.settings_device_admin_transfer_confirm_title,
+                pendingTarget.appLabel
+            ),
+            message = stringResource(
+                R.string.settings_device_admin_transfer_confirm_message,
+                pendingTarget.appLabel,
+                pendingTarget.componentName.flattenToShortString()
+            ),
+            confirmLabel = stringResource(R.string.settings_device_admin_transfer_action),
+            confirmEnabled = !state.adminActionInFlight,
+            onDismiss = {
+                if (!state.adminActionInFlight) {
+                    state.pendingTransferTarget = null
+                }
+            },
+            onConfirm = { state.confirmTransferOwnership(pendingTarget) }
+        )
     }
 }
 

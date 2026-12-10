@@ -1,6 +1,6 @@
 # Memo: Potential On-Device ADB Loopback (`127.0.0.1`) Restriction
 
-[日本語](adb-loopback-restriction-memo.md) | **English**
+[日本語](adb-loopback-restriction-memo.ja.md) | **English**
 
 > **Status:** Upstream discussion only — not a finalized AOSP policy or shipping commit as of November 2026. Kept as a triage reference for future Android 17/18 QPR builds.
 
@@ -31,8 +31,8 @@ When inspecting new Android 17/18 QPR or Canary images, check:
 
 ## Non-root paths unaffected by a loopback ban
 
-1. **External LAN / OpenWrt / PC mDNS starter (`tools/nightzuku-lan-starter`):** Connects over `wlan0` (not `127.0.0.1`) when ADB Wi-Fi 2.0 advertises `_adb-tls-connect._tcp` and launches `libshizuku.so`.
-2. **Device Owner bridge (`DeviceOwnerBridge` / `NightzukuDeviceAdminReceiver`):** Provisioned once via `adb shell dpm set-device-owner`; operates offline across reboots for supported device-owner operations.
+1. **External LAN / OpenWrt / PC mDNS starter (`.future/nightzuku-lan-starter`):** Connects over `wlan0` (not `127.0.0.1`) when ADB Wi-Fi 2.0 advertises `_adb-tls-connect._tcp` and launches `libshizuku.so`. Currently deferred and not built in CI.
+2. **Device Owner bridge (`.future/device-owner/DeviceOwnerBridge.kt`):** Deferred offline `DevicePolicyManager` layer (not shipped in active builds). Active builds keep only a minimal hidden recovery shim (`DeviceAdminRecovery`) so previously provisioned `r66` installs can safely revoke or transfer ownership.
 3. **USB-C ADB host (ESP32-S3 / secondary Android device):** Uses `usb-ffs` with a pre-authorized key in `/data/misc/adb/adb_keys` to launch `libshizuku.so` without Wi-Fi or loopback.
 4. **Root (`su`) / tethered PC (`adb shell`):** Unchanged baseline methods.
 
