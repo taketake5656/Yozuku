@@ -31,7 +31,7 @@
 
     <!-- Home - Wireless Adb -->
     <string name="home_wireless_adb_title"><![CDATA[ワイヤレスデバッグで起動]]></string>
-    <string name="home_wireless_adb_description"><![CDATA[Android 11 以降では、ワイヤレスデバッグを有効にすることで、パソコンに接続せずにデバイス上から直接 Yozuku を起動できます。<p>まずステップガイドをご確認ください。]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[Android 11 以降では、ワイヤレスデバッグを有効にすることで、パソコンに接続せずにデバイス上から直接 Yozuku を起動できます。<br>まずステップガイドをご確認ください。]]></string>
     <string name="home_wireless_adb_description_pre_11"><![CDATA[Android 11 より前のバージョンでは、ワイヤレスデバッグを有効にするためにパソコンへの接続が必要です。]]></string>
     <string name="home_wireless_adb_view_guide_button">ステップガイド</string>
     <string name="home_local_network_title">ローカルネットワークへのアクセス</string>
@@ -90,7 +90,7 @@
         <item quantity="other"><![CDATA[%d 個のアプリを許可済み]]></item>
     </plurals>
     <string name="home_app_management_view_authorized_apps"><![CDATA[タップして許可済みアプリを管理]]></string>
-    <string name="home_app_management_empty">Yozuku を要求または宣言したアプリがここに表示されます。</string>
+    <string name="home_app_management_empty">Yozuku へのアクセスを要求または宣言したアプリがここに表示されます。</string>
 
     <!-- Home - Learn more -->
     <string name="home_learn_more_title">Yozuku について学ぶ</string>
@@ -109,6 +109,9 @@
     <!-- Application management -->
     <string name="app_management_select_all">すべて選択</string>
     <string name="app_management_deselect_all">すべて選択解除</string>
+    <string name="app_management_filter_granted_only">許可済みのみ</string>
+    <string name="app_management_sort_granted_first">許可済みを先に表示</string>
+    <string name="app_management_update_failed">権限を更新できなかったアプリ: %1$d 個。最初のパッケージ: %2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">adb の権限が制限されています</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[デバイスのメーカーが adb の権限を制限している可能性が高いです。<p><b><a href=\"%1$s\">こちらのドキュメント</a></b>にお使いのシステム向けの解決策があるかもしれません。]]></string>
     <string name="app_management_item_summary_requires_root">※ Yozuku を root で実行する必要があります</string>
@@ -118,15 +121,14 @@
     <string name="home_terminal_description">お好みのターミナルアプリから Yozuku 経由でコマンドを実行</string>
     <string name="terminal_tutorial_1">まず、ファイルを任意の場所にエクスポートします。%1$s と %2$s の 2 つのファイルが作成されます。</string>
     <string name="terminal_tutorial_1_description">選択したフォルダに同名のファイルがある場合、それらは削除されます。\n\nエクスポート機能は SAF（ストレージアクセスフレームワーク）を使用します。MIUI では SAF の機能が壊れていると報告されています。MIUI をお使いの場合は、Yozuku の APK からファイルを取り出すか、GitHub からダウンロードする必要があるかもしれません。</string>
+    <string name="terminal_export_complete">2 つのファイルをエクスポートしました。</string>
+    <string name="terminal_export_conflict">エクスポートするファイルと同じ名前のファイルまたはフォルダがあります。別のフォルダを選んでください。</string>
+    <string name="terminal_export_failed">エクスポートが完了しませんでした。もう一度試す前に、エクスポート先を確認してください。</string>
     <string name="terminal_export_files">ファイルをエクスポート</string>
     <string name="terminal_tutorial_2">次に、任意のテキストエディタで %1$s を開いて編集します。</string>
     <string name="terminal_tutorial_2_description">例えば、%1$s で Yozuku を使いたい場合は、%2$s を %3$s に置き換えます（%4$s は %1$s のパッケージ名です）。</string>
     <string name="terminal_tutorial_3">最後に、ターミナルアプリがアクセスできる場所にファイルを移動すると、%1$s を使って Yozuku 経由でコマンドを実行できるようになります。</string>
     <string name="terminal_tutorial_3_description">ヒント: %1$s に実行権限を付与して %2$s に追加すると、%1$s を直接使用できるようになります。</string>
-    <string name="rish_description"><![CDATA[
-%1$s を使うと、任意のターミナルアプリから Yozuku が実行するシェルに接続して操作できます。
-<p>%1$s の詳しい使い方については、タップしてドキュメントをご覧ください。
-    ]]></string>
 
     <!-- Settings -->
     <string name="settings_title">設定</string>
@@ -136,10 +138,12 @@
     <string name="settings_black_night_theme_summary">ダークモードが有効な場合、真っ黒なテーマを使用します</string>
     <string name="settings_startup">起動</string>
     <string name="settings_translation_contributors">翻訳協力者</string>
-    <string name="settings_translation">翻訳に参加</string>
-    <string name="settings_translation_summary">%s をあなたの言語に翻訳するのを手伝ってください</string>
+    <string name="settings_translation">翻訳について</string>
+    <string name="settings_translation_summary">原作者が AI を使って管理しています（日本語訳は Yozuku 独自）。新しい言語は追加されません。</string>
+    <string name="settings_translation_dialog_message">もとの翻訳は、原作者（Nightzuku の kerneldroid）が AI を使って管理しています。内蔵の言語を新しく追加する予定はありません。訳の誤りに気づいたら、GitHub の原作者のリポジトリにプルリクエストで修正を送れます。\n\n日本語訳は Yozuku が独自に加えたもので、原作者は管理していません。</string>
+    <string name="settings_translation_open_prs">プルリクエストを開く</string>
     <string name="settings_start_on_boot">起動時に開始</string>
-    <string name="settings_start_on_boot_summary">再起動後に root またはワイヤレス ADB で Yozuku のサーバーを自動で起動します</string>
+    <string name="settings_start_on_boot_summary">再起動後に、選んだ方法で Yozuku を起動します</string>
     <string name="settings_use_system_color">システムのテーマカラーを使用</string>
     <string name="settings_category_startup_summary">Yozuku を自動で起動</string>
     <string name="settings_category_appearance_summary">テーマ、ダークモード、色</string>
@@ -147,6 +151,9 @@
 
     <!-- About -->
     <string name="action_about">このアプリについて</string>
+    <string name="menu_more_options">その他のオプション</string>
+    <string name="home_menu_app_info">アプリ情報</string>
+    <string name="home_menu_report_issue">問題を報告</string>
     <string name="about_source_code_button">ソースコード</string>
     <string name="about_view_source_code"><![CDATA[%s でソースコードを見る]]></string>
 
@@ -180,6 +187,7 @@
     <string name="grant_dialog_button_deny">"許可しない"</string>
 
     <!-- Starter -->
+    <string name="starter_confirmation_failed">起動コマンドは終了しましたが、Yozuku がサービスに接続できませんでした。起動ログを確認して、もう一度お試しください。</string>
     <string name="starter">スターター</string>
     <string name="start_with_root_failed">root 権限が許可されていないか、このデバイスが root 化されていないため、サービスを起動できません。</string>
 
@@ -198,7 +206,6 @@
     <!-- Lab Features -->
     <string name="lab_features_title">試験運用機能</string>
     <string name="lab_features_summary">実験的な機能</string>
-    <string name="nightdog_section_title">NightDog サーバーのウォッチドッグ</string>
     <string name="nightdog_title">NightDog ウォッチドッグ</string>
     <string name="nightdog_summary">サーバー内のウォッチドッグ。応答停止とシステムサービスの Binder の消失を監視します</string>
     <string name="nightdog_description">NightDog は shizuku_server の中だけで動きます。ハートビートでメインスレッドを監視し、重要なシステムサービス（package、activity、user、appops）を Binder の linkToDeath で追跡します。外部から終了させられたサーバーを再起動することはできません。外部からの再起動には「起動時に開始」か「自動化とインテント」を使ってください。</string>
@@ -392,7 +399,6 @@
     <string name="tv_state_on">オン</string>
     <string name="tv_state_off">オフ</string>
     <string name="tv_app_authorized">許可済み</string>
-    <string name="tv_app_denied">拒否</string>
     <string name="settings_automation">自動化とインテント</string>
     <string name="settings_category_automation_summary">プロバイダ、HMAC のインテント、スコープ付きの鍵</string>
     <string name="settings_automation_root_on">オン • 鍵 %1$d 個</string>
@@ -435,6 +441,37 @@
     <string name="control_rotate_key_button">更新</string>
     <string name="control_revoke_button">取り消す</string>
     <string name="control_copied_toast">コピーしました</string>
+
+    <!-- Offline restart -->
+    <string name="offline_title">オフライン再起動</string>
+    <string name="offline_restart_only">再起動のみ</string>
+    <string name="offline_quarter_hour">待機 · 15 分</string>
+    <string name="offline_hour">待機 · 1 時間</string>
+    <string name="offline_six_hours">待機 · 6 時間</string>
+    <string name="offline_session">待機 · セッションが終わるまで</string>
+    <string name="offline_restart_hint">ADB で動いているサービスを Wi-Fi なしで再起動します。</string>
+    <string name="offline_standby_hint">待機中はサーバーを止めますが、マネージャーのプロセスが動いている間はシェルのアクセスを保ちます。「停止」は両方を終了します。</string>
+    <string name="offline_stopping">サービスを停止しています…</string>
+    <string name="offline_standby">待機中</string>
+    <string name="offline_starting">サービスを起動しています…</string>
+    <string name="offline_expired">セッションが終了しました。Yozuku をもう一度起動してください。</string>
+    <string name="offline_failed">オフライン再起動を利用できません。デバッグログを確認してください。</string>
+    <string name="offline_suspend">待機に入る</string>
+    <string name="offline_resume">オフラインで再開</string>
+    <string name="offline_end">セッションを終了</string>
+    <string name="offline_until">%1$s まで利用できます</string>
+
+    <!-- TV and Wear OS -->
+    <string name="device_start_root">root で起動</string>
+    <string name="device_restart_root">root で再起動</string>
+    <string name="device_apps">アプリ</string>
+    <string name="device_running">実行中</string>
+    <string name="device_stopped">停止中</string>
+    <string name="device_start_wireless">Wi-Fi で起動</string>
+    <string name="device_automation_enabled">自動化を有効にする</string>
+    <string name="device_display_language">表示と言語</string>
+    <string name="device_system_settings">システムのアプリ設定</string>
+    <string name="device_about">Yozuku について</string>
 
     <!-- Theme strings (app resources since upstream r60; dark_theme_auto_* still override rikka core) -->
     <string name="dark_theme">ダークテーマ</string>

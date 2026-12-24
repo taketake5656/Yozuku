@@ -6,13 +6,15 @@ mod logging;
 mod misc;
 mod proc_scan;
 mod selinux;
+mod session;
+mod startup;
 
 use std::ffi::{CStr, CString, c_char, c_int};
+use std::fs::File;
 use std::io::Write;
-use std::mem;
 use std::process::Command;
 use std::ptr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const EXIT_FATAL_SET_CLASSPATH: c_int = 3;
 const EXIT_FATAL_FORK: c_int = 4;
@@ -49,45 +51,13 @@ fn c_arg(value: &str) -> CString {
     CString::new(value).unwrap_or_default()
 }
 
-fn write_exact_retry(fd: c_int, mut buf: &[u8]) -> bool {
-    while !buf.is_empty() {
-        let written = unsafe { libc::write(fd, buf.as_ptr().cast(), buf.len()) };
-        if written < 0 {
-            if misc::errno() == libc::EINTR {
-                continue;
-            }
-            return false;
-        }
-        if written == 0 {
-            return false;
-        }
-        buf = &buf[written as usize..];
-    }
-    true
-}
-
-fn read_exact_retry(fd: c_int, mut buf: &mut [u8]) -> bool {
-    while !buf.is_empty() {
-        let read_bytes = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
-        if read_bytes < 0 {
-            if misc::errno() == libc::EINTR {
-                continue;
-            }
-            return false;
-        }
-        if read_bytes == 0 {
-            return false;
-        }
-        buf = &mut buf[read_bytes as usize..];
-    }
-    true
-}
-
 fn display(value: *const c_char) -> String {
     if value.is_null() {
         return "(null)".to_string();
     }
-    unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(value) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn detach_stdio_to_dev_null() {
@@ -116,13 +86,45 @@ fn push_debug_vm_params(argv: &mut Vec<CString>) {
         argv.push(c_arg("-XjdwpOptions:suspend=n,server=y"));
     } else if api_level >= 28 {
         argv.push(c_arg("-XjdwpProvider:internal"));
-        argv.push(c_arg("-XjdwpOptions:transport=dt_android_adb,suspend=n,server=y"));
+        argv.push(c_arg(
+            "-XjdwpOptions:transport=dt_android_adb,suspend=n,server=y",
+        ));
     } else {
-        argv.push(c_arg("-agentlib:jdwp=transport=dt_android_adb,suspend=n,server=y"));
+        argv.push(c_arg(
+            "-agentlib:jdwp=transport=dt_android_adb,suspend=n,server=y",
+        ));
     }
 }
 
-fn run_server(dex_path: &str, main_class: &str, process_name: &str) {
+fn build_server_argv(
+    dex_path: &str,
+    lib_path: &str,
+    main_class: &str,
+    process_name: &str,
+    compact_cmdline: bool,
+) -> Vec<CString> {
+    let mut argv = Vec::with_capacity(8);
+    argv.push(c_arg("/system/bin/app_process"));
+    if !compact_cmdline {
+        argv.push(c_arg(&format!("-Djava.class.path={dex_path}")));
+        argv.push(c_arg(&format!("-Dshizuku.library.path={lib_path}")));
+    }
+    #[cfg(debug_assertions)]
+    push_debug_vm_params(&mut argv);
+    argv.push(c_arg("/system/bin"));
+    argv.push(c_arg(&format!("--nice-name={process_name}")));
+    argv.push(c_arg(main_class));
+    #[cfg(debug_assertions)]
+    argv.push(c_arg("--debug"));
+    argv
+}
+
+fn run_server(
+    dex_path: &str,
+    main_class: &str,
+    process_name: &str,
+    mut startup: Option<File>,
+) -> ! {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
         libc::signal(libc::SIGHUP, libc::SIG_DFL);
@@ -152,32 +154,50 @@ fn run_server(dex_path: &str, main_class: &str, process_name: &str) {
 
     let lib_path = format!("{}/lib/{}", handoff::dirname(dex_path), ABI);
 
-    let mut argv = Vec::with_capacity(8);
-    argv.push(c_arg("/system/bin/app_process"));
-    argv.push(c_arg(&format!("-Djava.class.path={dex_path}")));
-    argv.push(c_arg(&format!("-Dshizuku.library.path={lib_path}")));
-    #[cfg(debug_assertions)]
-    push_debug_vm_params(&mut argv);
-    argv.push(c_arg("/system/bin"));
-    argv.push(c_arg(&format!("--nice-name={process_name}")));
-    argv.push(c_arg(main_class));
-    #[cfg(debug_assertions)]
-    argv.push(c_arg("--debug"));
+    // On Samsung One UI, vendor media libraries copy /proc/self/cmdline into a ~256-byte
+    // stack buffer (Genymobile/scrcpy#7169). CLASSPATH is already exported above, so moving
+    // shizuku.library.path to SHIZUKU_LIBRARY_PATH keeps shizuku_server's argv compact.
+    let compact_cmdline = if android::is_one_ui() {
+        match CString::new(lib_path.as_str()) {
+            Ok(lib_cstr) => {
+                // SAFETY: Both pointers are valid NUL-terminated C strings; called in the
+                // single-threaded forked child immediately before execv.
+                unsafe { libc::setenv(c"SHIZUKU_LIBRARY_PATH".as_ptr(), lib_cstr.as_ptr(), 1) == 0 }
+            }
+            Err(_) => false,
+        }
+    } else {
+        false
+    };
 
+    let argv = build_server_argv(
+        dex_path,
+        &lib_path,
+        main_class,
+        process_name,
+        compact_cmdline,
+    );
     let mut argv_ptrs: Vec<*const c_char> = argv.iter().map(|entry| entry.as_ptr()).collect();
     argv_ptrs.push(ptr::null());
 
     logging::logd("exec app_process");
 
-    if unsafe { libc::execvp(argv_ptrs[0], argv_ptrs.as_ptr()) } != 0 {
-        logging::record_smart_snapshot(
-            "STARTER_EXECVP",
-            "FATAL",
-            "Failed to execvp /system/bin/app_process",
-            &format!("dex_path={dex_path} main_class={main_class} errno={}", misc::errno()),
-        );
-        exit(EXIT_FATAL_APP_PROCESS);
+    if let Some(pipe) = &mut startup {
+        let _ = pipe.write_all(&std::process::id().to_ne_bytes());
     }
+    // SAFETY: argv points to live C strings and ends with a null pointer.
+    unsafe { libc::execv(argv_ptrs[0], argv_ptrs.as_ptr()) };
+    let errno = misc::errno();
+    if let Some(mut pipe) = startup {
+        let _ = pipe.write_all(&[EXIT_FATAL_APP_PROCESS as u8]);
+    }
+    logging::record_smart_snapshot(
+        "STARTER_EXECVP",
+        "FATAL",
+        "Failed to exec /system/bin/app_process",
+        &format!("dex_path={dex_path} main_class={main_class} errno={errno}"),
+    );
+    exit(EXIT_FATAL_APP_PROCESS);
 }
 
 fn supervise_server(
@@ -186,8 +206,8 @@ fn supervise_server(
     process_name: &str,
     manager_user: i32,
     replace_pid: Option<c_int>,
-    mut pipe_write_fd: c_int,
-    lock_fd: Option<c_int>,
+    startup: File,
+    lock_fd: File,
 ) -> ! {
     if replace_pid.is_some() {
         proc_scan::kill_old_processes(replace_pid, SERVER_NAME);
@@ -195,7 +215,8 @@ fn supervise_server(
 
     let self_exe = proc_scan::read_self_exe();
     let mut current_path = path.to_string();
-    let mut startup_lock_fd = lock_fd;
+    let mut startup_lock_fd = Some(lock_fd);
+    let mut startup = Some(startup);
     let mut restart_count: c_int = 0;
     let max_restarts: c_int = 5;
     let restart_delay_secs: libc::c_uint = 5;
@@ -223,55 +244,55 @@ fn supervise_server(
             }
         }
 
+        // A missing channel disables offline actions without breaking ordinary startup.
+        let channel = if unsafe { libc::geteuid() } == 2000 {
+            session::channel().ok()
+        } else {
+            None
+        };
+        let apk_identity = std::fs::metadata(&current_path).ok();
         let pid = unsafe { libc::fork() };
         if pid == -1 {
             logging::loge("fatal: can't fork shizuku_server");
-            if pipe_write_fd != -1 {
-                unsafe {
-                    libc::close(pipe_write_fd);
-                }
-            }
             exit(EXIT_FATAL_FORK);
         } else if pid == 0 {
-            if pipe_write_fd != -1 {
-                unsafe {
-                    libc::close(pipe_write_fd);
-                }
-            }
-            lock::release_lock_fd(startup_lock_fd);
+            // Keep the close-on-exec lock in this child until exec or failure.
             logging::logd("child");
             unsafe {
                 libc::setsid();
                 libc::chdir(c"/".as_ptr());
             }
             detach_stdio_to_dev_null();
-            run_server(&current_path, main_class, process_name);
-            unsafe {
-                libc::_exit(EXIT_FATAL_APP_PROCESS);
+            // SAFETY: the forked native child is single-threaded.
+            unsafe { std::env::remove_var("NIGHTZUKU_SESSION_FDS") };
+            if let Some((_, client)) = &channel {
+                if let Err(error) = client.inherit() {
+                    logging::logw(&format!("session channel unavailable: {error}"));
+                }
             }
+            run_server(&current_path, main_class, process_name, startup);
         }
 
+        let supervisor = channel.map(|(parent, _)| parent);
         let started_at = Instant::now();
-        if pipe_write_fd != -1 {
-            let pid_bytes = pid.to_ne_bytes();
-            let _ = write_exact_retry(pipe_write_fd, &pid_bytes);
-            unsafe {
-                libc::close(pipe_write_fd);
-            }
-            pipe_write_fd = -1;
+        if let Some(writer) = startup.take() {
+            drop(writer);
             detach_stdio_to_dev_null();
         }
-        // Release startup serialization lock now that the new shizuku_server is live.
-        lock::release_lock_fd(startup_lock_fd.take());
+        drop(startup_lock_fd.take());
         logging::logi(&format!("shizuku_server pid is {pid}"));
 
         let mut status: c_int = 0;
         loop {
             let waited = unsafe { libc::waitpid(pid, &mut status, 0) };
-            if waited == -1 && misc::errno() == libc::EINTR {
-                continue;
+            if waited == pid {
+                break;
             }
-            break;
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                logging::loge(&format!("waitpid({pid}) failed: {error}"));
+                exit(EXIT_FATAL_APP_PROCESS);
+            }
         }
 
         let uptime_secs = started_at.elapsed().as_secs();
@@ -298,6 +319,29 @@ fn supervise_server(
             exit(0);
         }
 
+        if let Some(duration) = session::timeout(exit_code) {
+            use std::os::unix::fs::MetadataExt;
+            let Some(parent) = supervisor else { exit(0) };
+            if !parent.wait(duration).unwrap_or(false) {
+                exit(0);
+            }
+            // A normal start may replace this supervisor. Serialize the next fork with it.
+            let Some(lock) = lock::acquire_startup_lock(logging::manager_package()) else {
+                exit(0)
+            };
+            let (Some(old), Ok(now)) = (apk_identity, std::fs::metadata(&current_path)) else {
+                exit(0)
+            };
+            if (old.dev(), old.ino(), old.ctime(), old.ctime_nsec())
+                != (now.dev(), now.ino(), now.ctime(), now.ctime_nsec())
+            {
+                logging::logw("ending offline session after APK change");
+                exit(0);
+            }
+            startup_lock_fd = Some(lock);
+            continue;
+        }
+
         // Seamless in-place APK update handoff (planned exit 75 or crash caused by old APK removal).
         if (!killed_by_signal && exit_code == EXIT_MANAGER_APK_UPDATED)
             || handoff::access(&current_path, libc::R_OK) != 0
@@ -321,7 +365,11 @@ fn supervise_server(
         let signal_num = if killed_by_signal { exit_code - 128 } else { 0 };
         logging::record_smart_snapshot(
             "SERVER_PROCESS_CRASH",
-            if restart_count > max_restarts { "FATAL" } else { "ERROR" },
+            if restart_count > max_restarts {
+                "FATAL"
+            } else {
+                "ERROR"
+            },
             &format!(
                 "shizuku_server (pid {pid}) terminated unexpectedly (code={exit_code}, signal={signal_num}) after {uptime_secs}s"
             ),
@@ -340,9 +388,7 @@ fn supervise_server(
         logging::logw(&format!(
             "restarting shizuku_server in {restart_delay_secs} seconds (attempt {restart_count}/{max_restarts})..."
         ));
-        unsafe {
-            libc::sleep(restart_delay_secs);
-        }
+        std::thread::sleep(Duration::from_secs(restart_delay_secs.into()));
     }
 }
 
@@ -352,29 +398,19 @@ fn start_server(
     process_name: &str,
     manager_user: i32,
     replace_pid: Option<c_int>,
-    lock_fd: Option<c_int>,
+    lock_fd: File,
 ) -> ! {
-    let mut pipe_fds = [-1 as c_int; 2];
-    if unsafe { libc::pipe2(pipe_fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        pipe_fds = [-1, -1];
-    }
+    let (reader, writer) = startup::channel().unwrap_or_else(|error| {
+        eprintln!("fatal: cannot open startup channel: {error}");
+        exit(EXIT_FATAL_FORK)
+    });
 
     let supervisor_pid = unsafe { libc::fork() };
     if supervisor_pid == -1 {
-        if pipe_fds[0] != -1 {
-            unsafe {
-                libc::close(pipe_fds[0]);
-                libc::close(pipe_fds[1]);
-            }
-        }
         eprintln!("fatal: can't fork");
         exit(EXIT_FATAL_FORK);
     } else if supervisor_pid == 0 {
-        if pipe_fds[0] != -1 {
-            unsafe {
-                libc::close(pipe_fds[0]);
-            }
-        }
+        drop(reader);
         unsafe {
             libc::setsid();
             libc::chdir(c"/".as_ptr());
@@ -385,33 +421,17 @@ fn start_server(
             process_name,
             manager_user,
             replace_pid,
-            pipe_fds[1],
+            writer,
             lock_fd,
         );
     }
 
-    if pipe_fds[1] != -1 {
-        unsafe {
-            libc::close(pipe_fds[1]);
-        }
-    }
-    // Supervisor now owns lock_fd and will release it once shizuku_server is forked.
-    lock::release_lock_fd(lock_fd);
-
-    let mut server_pid: libc::pid_t = supervisor_pid;
-    if pipe_fds[0] != -1 {
-        let mut buf = [0u8; mem::size_of::<libc::pid_t>()];
-        let ok = read_exact_retry(pipe_fds[0], &mut buf);
-        unsafe {
-            libc::close(pipe_fds[0]);
-        }
-        if ok {
-            server_pid = libc::pid_t::from_ne_bytes(buf);
-        } else {
-            eprintln!("fatal: failed to spawn shizuku_server");
-            exit(EXIT_FATAL_FORK);
-        }
-    }
+    drop(writer);
+    drop(lock_fd);
+    let server_pid = startup::await_exec(reader, Duration::from_secs(15)).unwrap_or_else(|error| {
+        eprintln!("fatal: cannot confirm shizuku_server startup: {error}");
+        exit(EXIT_FATAL_APP_PROCESS)
+    });
 
     println!("info: shizuku_server pid is {server_pid}");
     println!("info: shizuku_starter exit with 0");
@@ -663,25 +683,6 @@ fn main() {
     println!("info: starter begin");
     flush();
 
-    // Resolve manager package early so the startup lock is scoped to this package.
-    if !apk_path.is_empty() {
-        if let Some(package) = handoff::derive_package_from_apk_path(&apk_path) {
-            logging::set_manager_package(&package);
-        }
-    } else if let Some(derived) = handoff::derive_apk_from_self_exe() {
-        if let Some(package) = handoff::derive_package_from_apk_path(&derived) {
-            logging::set_manager_package(&package);
-        }
-    }
-
-    let lock_fd = lock::acquire_startup_lock(logging::manager_package());
-
-    if replace_pid.is_none() {
-        println!("info: killing old process...");
-        flush();
-        proc_scan::kill_old_processes(None, SERVER_NAME);
-    }
-
     if !apk_path.is_empty() && handoff::access(&apk_path, libc::R_OK) == 0 {
         println!("info: use apk path from argv");
         flush();
@@ -728,6 +729,17 @@ fn main() {
             &format!("apk_path={apk_path} errno={}", misc::errno()),
         );
         exit(EXIT_FATAL_PM_PATH);
+    }
+
+    // Validate the replacement and serialize starts before disturbing a running server.
+    let Some(lock_fd) = lock::acquire_startup_lock(logging::manager_package()) else {
+        eprintln!("fatal: startup lock unavailable or busy");
+        exit(EXIT_FATAL_FORK);
+    };
+    if replace_pid.is_none() {
+        println!("info: killing old process...");
+        flush();
+        proc_scan::kill_old_processes(None, SERVER_NAME);
     }
 
     println!("info: starting server...");
@@ -812,28 +824,14 @@ Users:
 
         // Non-admin, profile, guest, restricted, disabled, and ephemeral users fail closed.
         let ineligible = [
-            (0, 0x813),  // headless system
+            (0, 0x813),   // headless system
             (11, 0x1030), // managed profile
-            (12, 0x410), // non-admin full secondary
-            (13, 0x514), // ephemeral guest
-            (14, 0x452), // disabled admin
+            (12, 0x410),  // non-admin full secondary
+            (13, 0x514),  // ephemeral guest
+            (14, 0x452),  // disabled admin
             (15, 0x1402), // profile bit set
         ];
         assert_eq!(select_headless_fallback_user(&ineligible), None);
-    }
-
-    #[test]
-    fn test_write_and_read_exact_retry_roundtrip() {
-        let mut fds = [-1; 2];
-        assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
-        let payload = 424242i32.to_ne_bytes();
-        assert!(write_exact_retry(fds[1], &payload));
-        unsafe { libc::close(fds[1]) };
-
-        let mut out = [0u8; 4];
-        assert!(read_exact_retry(fds[0], &mut out));
-        unsafe { libc::close(fds[0]) };
-        assert_eq!(i32::from_ne_bytes(out), 424242);
     }
 
     #[test]
@@ -855,5 +853,37 @@ Users:
         assert!(!b64.is_empty());
         assert!(!b64.contains(' '));
         assert!(!b64.contains('\n'));
+    }
+
+    #[test]
+    fn test_build_server_argv_compact_keeps_cmdline_under_oneui_limit() {
+        let dex_path = "/data/app/~~abcdefghijklmnopqrstuv==/kerneldroid.nightzuku-1234567890abcdefghij==/base.apk";
+        let lib_path = "/data/app/~~abcdefghijklmnopqrstuv==/kerneldroid.nightzuku-1234567890abcdefghij==/lib/arm64";
+
+        let standard = build_server_argv(dex_path, lib_path, SERVER_CLASS_PATH, SERVER_NAME, false);
+        let standard_strs: Vec<&str> = standard.iter().map(|s| s.to_str().unwrap()).collect();
+        assert!(standard_strs.contains(&format!("-Djava.class.path={dex_path}").as_str()));
+        assert!(standard_strs.contains(&format!("-Dshizuku.library.path={lib_path}").as_str()));
+
+        let compact = build_server_argv(dex_path, lib_path, SERVER_CLASS_PATH, SERVER_NAME, true);
+        let compact_strs: Vec<&str> = compact.iter().map(|s| s.to_str().unwrap()).collect();
+        assert!(
+            !compact_strs
+                .iter()
+                .any(|s| s.starts_with("-Djava.class.path="))
+        );
+        assert!(
+            !compact_strs
+                .iter()
+                .any(|s| s.starts_with("-Dshizuku.library.path="))
+        );
+        assert!(compact_strs.contains(&"--nice-name=shizuku_server"));
+        assert!(compact_strs.contains(&SERVER_CLASS_PATH));
+
+        let cmdline_bytes: usize = compact.iter().map(|s| s.as_bytes_with_nul().len()).sum();
+        assert!(
+            cmdline_bytes < 256,
+            "compact server cmdline ({cmdline_bytes} bytes) must stay below 256 bytes"
+        );
     }
 }

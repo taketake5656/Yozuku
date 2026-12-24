@@ -99,6 +99,7 @@ object ControlProtocol {
     const val RESP_RUNNING = "running"
     const val RESP_UID = "uid"
     const val RESP_VERSION = "version"
+    const val RESP_OFFLINE_PHASE = "offline_phase"
     const val RESP_NIGHTDOG_ENABLED = "nightdog_enabled"
     const val RESP_TIMESTAMP = "timestamp"
     const val RESP_NONCE = "nonce"
@@ -143,6 +144,11 @@ object ControlProtocol {
         CMD_STATUS -> setOf(SCOPE_STATUS)
         CMD_NIGHTDOG_ENABLE, CMD_NIGHTDOG_DISABLE -> setOf(SCOPE_NIGHTDOG)
         else -> null
+    }
+
+    internal fun canPauseNightDog(command: String): Boolean = when (command) {
+        CMD_STOP, CMD_RESTART, CMD_TOGGLE -> true
+        else -> false
     }
 
     fun normalizeMode(mode: String?): String = when (mode?.trim()?.lowercase()) {

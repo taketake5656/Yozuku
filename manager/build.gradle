@@ -7,6 +7,12 @@ plugins {
     id('dev.rikka.tools.refine')
 }
 
+def noticeAssets = file("$buildDir/generated/notice/assets")
+def syncNotices = tasks.register('syncNotices', Sync) {
+    from(rootProject.file('NOTICE'), rootProject.file('LICENSE'))
+    into(noticeAssets)
+}
+
 android {
     namespace 'moe.shizuku.manager'
     defaultConfig {
@@ -28,6 +34,7 @@ android {
         }
     }
     sourceSets {
+        main.assets.srcDir(noticeAssets)
         debug.assets.srcDir(file("$buildDir/generated/rish/debug/assets"))
         release.assets.srcDir(file("$buildDir/generated/rish/release/assets"))
     }
@@ -123,6 +130,7 @@ afterEvaluate {
     if (tasks.findByName('optimizeReleaseResources') != null) {
         tasks.getByName('optimizeReleaseResources').finalizedBy(collapseReleaseResourceNames)
     }
+    tasks.getByName('preBuild').dependsOn(syncNotices)
     tasks.getByName('preReleaseBuild').dependsOn(':shell:copyReleaseShellDex')
     tasks.getByName('preDebugBuild').dependsOn(':shell:copyDebugShellDex')
     tasks.getByName('mergeReleaseAssets').dependsOn(':shell:copyReleaseShellDex')
@@ -260,20 +268,20 @@ dependencies {
     testImplementation 'androidx.test:core:1.6.1'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
 
-    implementation platform('androidx.compose:compose-bom:2026.09.00')
+    implementation platform(libs.compose.bom)
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.foundation:foundation'
     implementation 'androidx.compose.material:material-icons-core'
     implementation 'androidx.compose.material:material-icons-extended'
-    implementation 'androidx.compose.material3:material3:1.5.0-beta01'
+    implementation libs.compose.material3
     implementation 'androidx.compose.runtime:runtime'
     implementation 'androidx.compose.runtime:runtime-livedata'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'
     debugImplementation 'androidx.compose.ui:ui-tooling'
 
-    implementation 'androidx.wear.compose:compose-foundation:1.7.1'
-    implementation 'androidx.wear.compose:compose-material3:1.7.1'
+    implementation libs.wear.compose.foundation
+    implementation libs.wear.compose.material3
 
     implementation 'androidx.tv:tv-foundation:1.0.0'
     implementation 'androidx.tv:tv-material:1.1.0'

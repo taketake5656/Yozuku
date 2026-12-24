@@ -1,5 +1,6 @@
 package moe.shizuku.manager.service
 
+import moe.shizuku.manager.session.OfflineRestart
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -54,6 +55,7 @@ import moe.shizuku.manager.adb.AdbPortHistory
 import moe.shizuku.manager.adb.AdbPortScanner
 import moe.shizuku.manager.adb.AdbSettings
 import moe.shizuku.manager.adb.PreferenceAdbKeyStore
+import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.receiver.AdbBootStartScheduler
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -80,6 +82,7 @@ class DirectBootStartService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var runJob: Job? = null
+    private var reviveId: Long? = null
 
     private sealed class WirelessAttempt {
         data class Found(val host: String, val port: Int, val source: String) : WirelessAttempt()
@@ -97,6 +100,9 @@ class DirectBootStartService : Service() {
             return START_NOT_STICKY
         }
 
+        reviveId = intent?.extras?.run {
+            if (containsKey(AdbBootStartScheduler.EXTRA_REVIVE_ID)) getLong(AdbBootStartScheduler.EXTRA_REVIVE_ID) else null
+        }
         val requestedBootCount = intent?.getIntExtra(EXTRA_BOOT_COUNT, -1) ?: -1
         val manualControl = intent?.getBooleanExtra(EXTRA_MANUAL_CONTROL, false) ?: false
         val forcedLaunchMode = intent?.getIntExtra(EXTRA_LAUNCH_MODE, LaunchMethod.UNKNOWN) ?: LaunchMethod.UNKNOWN
@@ -110,6 +116,7 @@ class DirectBootStartService : Service() {
         running = true
         runJob = scope.launch {
             try {
+                if (reviveId?.let { !NightDogClient.canRevive(it) } == true) return@launch
                 runStart(bootCount, manualControl, forcedLaunchMode)
             } catch (e: CancellationException) {
                 throw e
@@ -139,6 +146,7 @@ class DirectBootStartService : Service() {
         manualControl: Boolean = false,
         forcedLaunchMode: Int = LaunchMethod.UNKNOWN
     ) {
+        if (OfflineRestart.state.value.active) return
         if (!manualControl && !ShizukuSettings.isStartOnBootEnabled()) {
             return
         }
@@ -177,7 +185,7 @@ class DirectBootStartService : Service() {
         }
         if (!sent) {
             if (EnvironmentUtils.isUserUnlocked(this) && !Shizuku.pingBinder() && launchMode == LaunchMethod.ADB) {
-                AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl)
+                AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl, reviveId = reviveId)
             }
             return
         }
@@ -214,6 +222,7 @@ class DirectBootStartService : Service() {
             Shell.getCachedShell()?.close()
             throw IllegalStateException("Launch mode is ROOT but no root shell is available")
         }
+        if (OfflineRestart.state.value.active) return false
         val result = Shell.cmd(Starter.internalCommand).exec()
         return result.isSuccess
     }
@@ -452,6 +461,8 @@ class DirectBootStartService : Service() {
                 }
                 try {
                     client.connect()
+                    if (OfflineRestart.state.value.active) throw CancellationException("Offline session active")
+                    reviveId?.let { if (!NightDogClient.canRevive(it)) throw CancellationException("Recovery canceled") }
                     client.shellCommand(Starter.internalCommand, null)
                     if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
                         val targetPort = ShizukuSettings.getAdbTcpPort()
@@ -557,7 +568,7 @@ class DirectBootStartService : Service() {
             if (!manualControl) markBootHandled(bootCount)
             return
         }
-        AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl)
+        AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl, reviveId = reviveId)
     }
 
     private fun markBootHandled(bootCount: Int) {
@@ -638,10 +649,12 @@ class DirectBootStartService : Service() {
             context: Context,
             bootCount: Int = -1,
             manualControl: Boolean = false,
-            forceLaunchMode: Int = LaunchMethod.UNKNOWN
+            forceLaunchMode: Int = LaunchMethod.UNKNOWN,
+            reviveId: Long? = null
         ): Boolean {
             val appCtx = context.applicationContext ?: context
             val intent = Intent(appCtx, DirectBootStartService::class.java).apply {
+                reviveId?.let { putExtra(AdbBootStartScheduler.EXTRA_REVIVE_ID, it) }
                 putExtra(EXTRA_BOOT_COUNT, bootCount)
                 if (manualControl) {
                     putExtra(EXTRA_MANUAL_CONTROL, true)

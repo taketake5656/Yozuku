@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -27,6 +30,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,12 +55,6 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.compose.SettingsItem
 import moe.shizuku.manager.ui.compose.SettingsSection
 import moe.shizuku.manager.ui.compose.SettingsSwitchItem
-
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.FilledTonalButton
-import moe.shizuku.manager.ui.compose.SettingsMasterSwitchCard
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 
 @Composable
@@ -70,10 +69,7 @@ fun ControlSettingsContent() {
     val clients = snapshot.clients
     val auditLog = snapshot.auditLog
 
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var showProtocolDialog by remember { mutableStateOf(false) }
-    var issuedSecretDialog by remember { mutableStateOf<IssuedClient?>(null) }
-    var managingClient by remember { mutableStateOf<ControlClient?>(null) }
+    val dialogs = remember { ControlDialogs() }
 
     val activeCount = clients.count { it.enabled }
     val masterSummary = if (config.enabled) {
@@ -83,10 +79,12 @@ fun ControlSettingsContent() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsMasterSwitchCard(
+        SettingsSwitchItem(
+            index = 0,
+            count = 1,
+            icon = R.drawable.ic_terminal_24,
             title = stringResource(R.string.settings_automation),
             summary = masterSummary,
-            icon = R.drawable.ic_terminal_24,
             checked = config.enabled,
             onCheckedChange = { enabled ->
                 ControlPolicyStore.updateConfig(context) { it.copy(enabled = enabled) }
@@ -94,21 +92,31 @@ fun ControlSettingsContent() {
         )
 
         if (config.enabled) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                FilledTonalButton(onClick = { showCreateDialog = true }) {
-                    ShizukuIcon(
-                        icon = R.drawable.ic_add_24,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_automation_action_new_key))
-                }
-                OutlinedButton(
+                ControlQuickAction(
+                    modifier = Modifier.weight(1f),
+                    icon = R.drawable.ic_add_24,
+                    label = stringResource(R.string.settings_automation_action_new_key),
+                    shape = RoundedCornerShape(
+                        topStart = 20.dp,
+                        bottomStart = 20.dp,
+                        topEnd = 6.dp,
+                        bottomEnd = 6.dp
+                    ),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = { dialogs.showCreateDialog = true }
+                )
+                ControlQuickAction(
+                    modifier = Modifier.weight(1f),
+                    icon = R.drawable.ic_server_restart,
+                    label = stringResource(R.string.settings_automation_action_reload),
+                    shape = RoundedCornerShape(6.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     onClick = {
                         val reloaded = ControlPolicyStore.reload(context)
                         Toast.makeText(
@@ -120,24 +128,21 @@ fun ControlSettingsContent() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                ) {
-                    ShizukuIcon(
-                        icon = R.drawable.ic_server_restart,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_automation_action_reload))
-                }
-                OutlinedButton(onClick = { showProtocolDialog = true }) {
-                    ShizukuIcon(
-                        icon = R.drawable.ic_code_24dp,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_automation_action_protocol))
-                }
+                )
+                ControlQuickAction(
+                    modifier = Modifier.weight(1f),
+                    icon = R.drawable.ic_code_24dp,
+                    label = stringResource(R.string.settings_automation_action_protocol),
+                    shape = RoundedCornerShape(
+                        topStart = 6.dp,
+                        bottomStart = 6.dp,
+                        topEnd = 20.dp,
+                        bottomEnd = 20.dp
+                    ),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    onClick = { dialogs.showProtocolDialog = true }
+                )
             }
 
             val showStrictSender = config.allowBroadcastIntents &&
@@ -202,7 +207,7 @@ fun ControlSettingsContent() {
                             icon = if (client.enabled) R.drawable.ic_shield_24 else R.drawable.ic_warning_24,
                             title = "${client.label} (${client.keyId})",
                             summary = summary,
-                            onClick = { managingClient = client }
+                            onClick = { dialogs.managingClient = client }
                         )
                     }
                 }
@@ -238,6 +243,25 @@ fun ControlSettingsContent() {
         }
     }
 
+    dialogs.Host(snapshot)
+}
+
+// Shared between phone and TV. Issued secrets live only in the current composition.
+internal class ControlDialogs {
+    var showCreateDialog by mutableStateOf(false)
+    var showProtocolDialog by mutableStateOf(false)
+    var issuedSecretDialog by mutableStateOf<IssuedClient?>(null)
+    var managingClient by mutableStateOf<ControlClient?>(null)
+
+    val isOpen: Boolean
+        get() = showCreateDialog || showProtocolDialog || issuedSecretDialog != null || managingClient != null
+}
+
+@Composable
+internal fun ControlDialogs.Host(snapshot: ControlSnapshot) {
+    val context = LocalContext.current
+    val config = snapshot.config
+    val clients = snapshot.clients
     if (showCreateDialog) {
         CreateControlKeyDialog(
             globalRequireHmac = config.requireHmacForIntents,
@@ -628,13 +652,54 @@ private fun ProtocolReferenceDialog(
     )
 }
 
+@Composable
+private fun ControlQuickAction(
+    @androidx.annotation.DrawableRes icon: Int,
+    label: String,
+    shape: RoundedCornerShape,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+        ) {
+            ShizukuIcon(
+                icon = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 private fun copyText(context: Context, label: String, text: String) {
     context.getSystemService(ClipboardManager::class.java)
         ?.setPrimaryClip(ClipData.newPlainText(label, text))
     Toast.makeText(context, R.string.control_copied_toast, Toast.LENGTH_SHORT).show()
 }
 
-private fun formatAuditTime(timestampMs: Long): String {
+internal fun formatAuditTime(timestampMs: Long): String {
     val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     return formatter.format(Date(timestampMs))
 }

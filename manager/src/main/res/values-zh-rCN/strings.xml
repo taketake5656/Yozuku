@@ -18,7 +18,7 @@
     <string name="settings_user_interface">外观</string>
     <string name="settings_startup">启动</string>
     <string name="settings_start_on_boot">开机自启动</string>
-    <string name="settings_start_on_boot_summary">重启后通过 Root 或无线 ADB 自动启动 Yozuku 服务</string>
+    <string name="settings_start_on_boot_summary">重启后以所选方式启动 Yozuku</string>
 
     <!-- ADB -->
     <string name="development_settings">开发者选项</string>
@@ -49,7 +49,7 @@
     <string name="home_adb_dialog_view_command_copy_button">复制</string>
     <string name="home_adb_dialog_view_command_button_send">发送</string>
     <string name="home_wireless_adb_title"><![CDATA[通过无线调试启动]]></string>
-    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 及以上版本中，可以启用无线调试，无需连接电脑即可直接在设备上启动 Yozuku。<p>请先查看分步指南。]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 及以上版本中，可以启用无线调试，无需连接电脑即可直接在设备上启动 Yozuku。<br>请先查看分步指南。]]></string>
     <string name="home_wireless_adb_description_pre_11"><![CDATA[在 Android 11 之前的版本中，需要连接电脑才能启用无线调试。]]></string>
     <string name="home_wireless_adb_view_guide_button">分步指南</string>
     <string name="home_local_network_title">本地网络访问</string>
@@ -112,15 +112,11 @@
     <string name="terminal_tutorial_2_description">例如，如果要在 %1$s 中使用 Yozuku，应将 %2$s 替换为 %3$s（%4$s 是 %1$s 的包名）。</string>
     <string name="terminal_tutorial_3">最后，将文件移动到终端应用可以访问的位置，即可使用 %1$s 通过 Yozuku 运行命令。</string>
     <string name="terminal_tutorial_3_description">提示：为 %1$s 授予执行权限并将其添加到 %2$s，即可直接使用 %1$s。</string>
-    <string name="rish_description"><![CDATA[
-使用 %1$s，你可以在任意终端应用中连接并操作由 Yozuku 运行的 shell。
-<p>关于 %1$s 的详细用法，请点按查看文档。
-    ]]></string>
     <string name="settings_black_night_theme">纯黑夜间主题</string>
     <string name="settings_black_night_theme_summary">启用夜间模式时使用纯黑主题</string>
     <string name="settings_translation_contributors">翻译贡献者</string>
-    <string name="settings_translation">参与翻译</string>
-    <string name="settings_translation_summary">帮助我们将 %s 翻译成你的语言</string>
+    <string name="settings_translation">翻译说明</string>
+    <string name="settings_translation_summary">由作者借助 AI 维护，不再新增内置语言；欢迎通过 PR 提交修正。</string>
     <string name="settings_use_system_color">使用系统主题颜色</string>
     <string name="settings_category_startup_summary">自动启动 Yozuku</string>
     <string name="settings_category_appearance_summary">主题、深色模式和颜色</string>
@@ -162,7 +158,6 @@
     <string name="dialog_requesting_legacy_message"><![CDATA[<b>%1$s</b> 支持新版 Yozuku，但它正在请求旧版 Yozuku。这可能是因为 Yozuku 未运行，请在 Yozuku 应用中检查。<p>旧版 Yozuku 已于 2019 年 3 月弃用。]]></string>
     <string name="dialog_requesting_legacy_button_open_shizuku">打开 Yozuku</string>
     <string name="lab_features_summary">实验性功能</string>
-    <string name="nightdog_section_title">NightDog 服务器监控</string>
     <string name="nightdog_title">NightDog 看门狗</string>
     <string name="nightdog_summary">服务器内置看门狗，监控卡死和系统服务 Binder 断开</string>
     <string name="nightdog_description">NightDog 仅在 shizuku_server 内部运行。它通过心跳监控主线程，并使用 Binder linkToDeath 跟踪关键系统服务（package、activity、user、appops）。它无法重启被外部终止的服务器——如需外部重启，请使用开机启动或“自动化与 Intent”。</string>
@@ -362,7 +357,6 @@
     <string name="tv_state_on">开</string>
     <string name="tv_state_off">关</string>
     <string name="tv_app_authorized">已授权</string>
-    <string name="tv_app_denied">已拒绝</string>
     <string name="settings_automation">自动化与 Intent</string>
     <string name="settings_category_automation_summary">Provider、HMAC Intent 与作用域密钥</string>
     <string name="settings_automation_root_on">已开启 • %1$d 个密钥</string>
@@ -405,4 +399,44 @@
     <string name="control_rotate_key_button">轮换</string>
     <string name="control_revoke_button">撤销</string>
     <string name="control_copied_toast">已复制</string>
+
+    <string name="app_management_filter_granted_only">仅已授权</string>
+    <string name="app_management_sort_granted_first">已授权优先</string>
+    <string name="app_management_update_failed">有 %1$d 项权限更新失败。首个软件包：%2$s</string>
+    <string name="terminal_export_complete">两个文件均已导出。</string>
+    <string name="terminal_export_conflict">已有同名文件或文件夹。请选择其他文件夹。</string>
+    <string name="terminal_export_failed">导出未完成。请先检查目标文件夹，再重试。</string>
+    <string name="settings_translation_dialog_message">翻译由作者借助 AI 维护，不再计划新增内置语言。如发现措辞问题，欢迎在 GitHub 上提交 pull request 修正。</string>
+    <string name="settings_translation_open_prs">查看 PR</string>
+    <string name="menu_more_options">更多选项</string>
+    <string name="home_menu_app_info">应用信息</string>
+    <string name="home_menu_report_issue">反馈问题</string>
+    <string name="starter_confirmation_failed">启动命令已结束，但 Yozuku 未连接到服务。请检查启动日志后重试。</string>
+    <string name="offline_title">离线重启</string>
+    <string name="offline_restart_only">仅重启</string>
+    <string name="offline_quarter_hour">待机 · 15 分钟</string>
+    <string name="offline_hour">待机 · 1 小时</string>
+    <string name="offline_six_hours">待机 · 6 小时</string>
+    <string name="offline_session">待机 · 直到会话结束</string>
+    <string name="offline_restart_hint">无需 Wi-Fi 即可重启正在运行的 ADB 服务。</string>
+    <string name="offline_standby_hint">待机时服务会停止，但在管理器进程存活期间保留 shell 权限。完全停止将结束会话。</string>
+    <string name="offline_stopping">正在停止服务…</string>
+    <string name="offline_standby">待机中</string>
+    <string name="offline_starting">正在启动服务…</string>
+    <string name="offline_expired">会话已结束，请重新启动 Yozuku。</string>
+    <string name="offline_failed">离线重启不可用，请查看调试日志。</string>
+    <string name="offline_suspend">进入待机</string>
+    <string name="offline_resume">离线恢复</string>
+    <string name="offline_end">结束会话</string>
+    <string name="offline_until">可用至 %1$s</string>
+    <string name="device_start_root">使用 root 启动</string>
+    <string name="device_restart_root">使用 root 重启</string>
+    <string name="device_apps">应用</string>
+    <string name="device_running">运行中</string>
+    <string name="device_stopped">已停止</string>
+    <string name="device_start_wireless">通过 Wi-Fi 启动</string>
+    <string name="device_automation_enabled">启用自动化</string>
+    <string name="device_display_language">外观和语言</string>
+    <string name="device_system_settings">系统应用设置</string>
+    <string name="device_about">关于 Yozuku</string>
 </resources>

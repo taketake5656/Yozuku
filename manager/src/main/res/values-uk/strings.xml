@@ -27,7 +27,7 @@
 
     <!-- Home - Wireless Adb -->
     <string name="home_wireless_adb_title"><![CDATA[Запуск через бездротове налагодження]]></string>
-    <string name="home_wireless_adb_description"><![CDATA[На Android 11 і вище можна увімкнути бездротове налагодження та запустити Yozuku безпосередньо з пристрою, без підключення до комп\'ютера.<p>Спочатку перегляньте покрокову інструкцію.]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[На Android 11 і вище можна увімкнути бездротове налагодження та запустити Yozuku безпосередньо з пристрою, без підключення до комп\'ютера.<br>Спочатку перегляньте покрокову інструкцію.]]></string>
     <string name="home_wireless_adb_description_pre_11"><![CDATA[До версії Android 11 для ввімкнення бездротового налагодження потрібне підключення до комп\'ютера.]]></string>
     <string name="home_wireless_adb_view_guide_button">Покрокова інструкція</string>
     <string name="home_local_network_title">Доступ до локальної мережі</string>
@@ -116,10 +116,6 @@
     <string name="terminal_tutorial_2_description">Наприклад, якщо ви хочете використовувати Yozuku в %1$s, замініть %2$s на %3$s (%4$s — це ім\'я пакета %1$s).</string>
     <string name="terminal_tutorial_3">Насамкінець перемістіть файли в місце, доступне вашому термінальному застосунку — тоді ви зможете використовувати %1$s для виконання команд через Yozuku.</string>
     <string name="terminal_tutorial_3_description">Порада: надайте право на виконання файлу %1$s і додайте його до %2$s — тоді ви зможете використовувати %1$s безпосередньо.</string>
-    <string name="rish_description"><![CDATA[
-За допомогою %1$s у будь-якому термінальному застосунку ви можете підключитися до оболонки, запущеної Yozuku, і взаємодіяти з нею.
-<p>Щоб дізнатися про детальне використання %1$s, торкніться для перегляду документації.
-    ]]></string>
 
     <!-- Settings -->
     <string name="settings_title">Налаштування</string>
@@ -129,10 +125,10 @@
     <string name="settings_black_night_theme_summary">Використовувати повністю чорну тему, коли увімкнено нічний режим</string>
     <string name="settings_startup">Автозапуск</string>
     <string name="settings_translation_contributors">Автори перекладу</string>
-    <string name="settings_translation">Взяти участь у перекладі</string>
-    <string name="settings_translation_summary">Допоможіть нам перекласти %s вашою мовою</string>
+    <string name="settings_translation">Переклади</string>
+    <string name="settings_translation_summary">Оновлюються автором із ШІ. Нові мови не додаються; виправлення можна надіслати через PR.</string>
     <string name="settings_start_on_boot">Запуск під час завантаження</string>
-    <string name="settings_start_on_boot_summary">Автоматично запускати сервер Yozuku після перезавантаження через Root або бездротовий ADB</string>
+    <string name="settings_start_on_boot_summary">Запускати Yozuku вибраним способом після перезавантаження</string>
     <string name="settings_use_system_color">Використовувати системний колір теми</string>
     <string name="settings_category_startup_summary">Автоматичний запуск Yozuku</string>
     <string name="settings_category_appearance_summary">Тема, темний режим і кольори</string>
@@ -191,7 +187,6 @@
     <!-- Lab Features -->
     <string name="lab_features_title">Експериментальні функції</string>
     <string name="lab_features_summary">Експериментальні можливості</string>
-    <string name="nightdog_section_title">Сторожовий таймер сервера NightDog</string>
     <string name="nightdog_title">Сторожовий таймер NightDog</string>
     <string name="nightdog_summary">Вбудований у сервер watchdog від зависань і втрати Binder системних служб</string>
     <string name="nightdog_description">NightDog працює лише всередині shizuku_server: відстежує головний потік через heartbeat і критичні системні служби (package, activity, user, appops) через Binder linkToDeath. Він не може перезапустити сервер, зупинений ззовні — для зовнішнього перезапуску використовуйте автозапуск або «Автоматизація та Intents».</string>
@@ -395,7 +390,6 @@
     <string name="tv_state_on">УВІМК</string>
     <string name="tv_state_off">ВИМК</string>
     <string name="tv_app_authorized">Дозволено</string>
-    <string name="tv_app_denied">Заборонено</string>
     <string name="settings_automation">Автоматизація та Intents</string>
     <string name="settings_category_automation_summary">Провайдер, HMAC-інтенти та обмежені ключі</string>
     <string name="settings_automation_root_on">УВІМК • %1$d ключів</string>
@@ -438,4 +432,44 @@
     <string name="control_rotate_key_button">Перевипустити</string>
     <string name="control_revoke_button">Відкликати</string>
     <string name="control_copied_toast">Скопійовано</string>
+
+    <string name="app_management_filter_granted_only">Лише дозволені</string>
+    <string name="app_management_sort_granted_first">Спочатку дозволені</string>
+    <string name="app_management_update_failed">Не вдалося змінити дозволи: %1$d. Перший пакет: %2$s</string>
+    <string name="terminal_export_complete">Обидва файли експортовано.</string>
+    <string name="terminal_export_conflict">Файл або папка з таким іменем уже є. Виберіть іншу папку.</string>
+    <string name="terminal_export_failed">Експорт не завершено. Перевірте папку перед повторною спробою.</string>
+    <string name="settings_translation_dialog_message">Переклади підтримуються автором за допомогою ШІ. Нові вбудовані мови не плануються. Якщо помітите неточність, виправлення можна запропонувати через pull request на GitHub.</string>
+    <string name="settings_translation_open_prs">Відкрити PR</string>
+    <string name="menu_more_options">Більше</string>
+    <string name="home_menu_app_info">Відомості про застосунок</string>
+    <string name="home_menu_report_issue">Повідомити про помилку</string>
+    <string name="starter_confirmation_failed">Команда запуску завершилася, але Yozuku не підключився до служби. Перевірте журнал запуску та повторіть спробу.</string>
+    <string name="offline_title">Перезапуск без Wi-Fi</string>
+    <string name="offline_restart_only">Лише перезапуск</string>
+    <string name="offline_quarter_hour">Очікування · 15 хвилин</string>
+    <string name="offline_hour">Очікування · 1 година</string>
+    <string name="offline_six_hours">Очікування · 6 годин</string>
+    <string name="offline_session">Очікування · До кінця сеансу</string>
+    <string name="offline_restart_hint">Перезапуск активного сервера ADB без Wi-Fi.</string>
+    <string name="offline_standby_hint">Під час очікування сервер зупинено, але доступ shell діє, доки працює процес менеджера. Повна зупинка завершує сеанс.</string>
+    <string name="offline_stopping">Зупинка сервера…</string>
+    <string name="offline_standby">Режим очікування</string>
+    <string name="offline_starting">Запуск сервера…</string>
+    <string name="offline_expired">Сеанс завершено. Запустіть Yozuku знову.</string>
+    <string name="offline_failed">Перезапуск недоступний. Перевірте журнал налагодження.</string>
+    <string name="offline_suspend">Перейти в режим очікування</string>
+    <string name="offline_resume">Відновити без Wi-Fi</string>
+    <string name="offline_end">Завершити сеанс</string>
+    <string name="offline_until">Доступно до %1$s</string>
+    <string name="device_start_root">Запустити через root</string>
+    <string name="device_restart_root">Перезапустити через root</string>
+    <string name="device_apps">Застосунки</string>
+    <string name="device_running">Працює</string>
+    <string name="device_stopped">Зупинено</string>
+    <string name="device_start_wireless">Запустити через Wi-Fi</string>
+    <string name="device_automation_enabled">Увімкнути автоматизацію</string>
+    <string name="device_display_language">Оформлення й мова</string>
+    <string name="device_system_settings">Відкрити в системі</string>
+    <string name="device_about">Про Yozuku</string>
 </resources>

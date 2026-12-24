@@ -17,7 +17,7 @@ import rikka.shizuku.server.util.UserHandleCompat
 
 /**
  * Dispatches custom Nightzuku manager and server control Binder transactions
- * ([ServerConstants.BINDER_TRANSACTION_getApplications]..[ServerConstants.BINDER_TRANSACTION_getDeviceUsers]).
+ * ([ServerConstants.BINDER_TRANSACTION_getApplications]..[ServerConstants.BINDER_TRANSACTION_commitOffline]).
  */
 internal class ManagerTransactionDispatcher(
     private val service: ShizukuService
@@ -25,6 +25,25 @@ internal class ManagerTransactionDispatcher(
 
     internal fun dispatch(code: Int, data: Parcel, reply: Parcel?): Boolean {
         when (code) {
+            ServerConstants.BINDER_TRANSACTION_prepareOffline,
+            ServerConstants.BINDER_TRANSACTION_commitOffline -> {
+                data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR)
+                if (!service.checkCallerManagerPermission("offlineRestart", Binder.getCallingUid(), Binder.getCallingPid()) ||
+                    !service.verifyManagerSignature(forceFresh = true)
+                ) {
+                    throw SecurityException("Manager identity required")
+                }
+                if (code == ServerConstants.BINDER_TRANSACTION_prepareOffline) {
+                    if (reply == null || data.dataAvail() != 0) return true
+                    OfflineSession.prepare(reply)
+                } else {
+                    if (data.dataAvail() != 12) return true
+                    val ticket = data.readLong()
+                    val reason = data.readInt()
+                    if (OfflineSession.claim(ticket, reason)) service.exitForOfflineSession(reason)
+                }
+                return true
+            }
             ServerConstants.BINDER_TRANSACTION_getApplications -> {
                 val replyParcel = reply ?: return true
                 val callingUid = Binder.getCallingUid()
@@ -55,8 +74,10 @@ internal class ManagerTransactionDispatcher(
                 data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR)
                 val enabled = data.readInt() != 0
                 Service.LOGGER.i("setNightDogEnabled: %s", enabled)
-                service.configManager.setNightDogEnabled(enabled)
-                service.applyNightDogState(enabled)
+                synchronized(service.configManager) {
+                    service.configManager.setNightDogEnabled(enabled)
+                    service.applyNightDogState(enabled)
+                }
                 replyParcel.writeNoException()
                 return true
             }
@@ -78,14 +99,15 @@ internal class ManagerTransactionDispatcher(
                     return true
                 }
                 data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR)
+                val services = ArrayList(NightDog.getBoundServiceNames())
                 val statusBundle = Bundle().apply {
                     putBoolean("enabled", service.configManager.getNightDogEnabled())
                     putBoolean("started", NightDog.isStarted())
-                    putInt("boundServicesCount", NightDog.getBoundServiceCount())
+                    putInt("boundServicesCount", services.size)
                     putInt("totalRebinds", NightDog.getTotalRebinds())
                     putLong("beatCount", NightDog.getBeatCount())
                     putLong("uptimeMs", NightDog.getUptimeMs())
-                    putStringArrayList("boundServices", ArrayList(NightDog.getBoundServiceNames()))
+                    putStringArrayList("boundServices", services)
                 }
                 replyParcel.writeNoException()
                 replyParcel.writeBundle(statusBundle)

@@ -27,6 +27,7 @@ Googlebook OS support is verified on `dev` (tested on gbOS86 with Wireless debug
 - **App access controls** include session-only grants, a global access pause, and configurable user and profile access.
 - **Client compatibility** covers the native Nightzuku Binder API and the legacy Shizuku interface. You can disable the legacy interface in **Security & Access**.
 - **Automation & Intents** provides a kernel-verified `ContentProvider` (`kerneldroid.nightzuku.control`) and replay-protected HMAC-SHA256 broadcast intents with scoped per-app keys. See [Automation and Intents](docs/automation-and-intents.en.md).
+- **[Offline restart](docs/offline-restart.en.md)** lets the owner restart an ADB server without Wi-Fi or keep a temporary standby session. Enable it in Settings.
 - **Service diagnostics** include Debug Logs and [NightDog](docs/nightdog.en.md), an optional in-server watchdog that recovers stalled threads and system-service binders inside `shizuku_server`.
 
 ADB Modules and LPE Connectors have been removed from the current development branch.
@@ -38,7 +39,7 @@ ADB Modules and LPE Connectors have been removed from the current development br
 
 | Phone | Wear OS | Android TV |
 | :---: | :---: | :---: |
-| <img src="screenshots/phone/main.png" width="175" alt="Yozuku home on a phone"> | <img src="screenshots/wearos/main.png" width="135" alt="Yozuku home on Wear OS"> | <img src="screenshots/tv/main.png" width="310" alt="Yozuku home on Android TV"> |
+| <img src="screenshots/phone/main.webp" width="175" alt="Yozuku home on a phone"> | <img src="screenshots/wearos/main.webp" width="135" alt="Yozuku home on Wear OS"> | <img src="screenshots/tv/main.webp" width="310" alt="Yozuku home on Android TV"> |
 
 [Browse all screenshots](screenshots). Captures are taken by the upstream workflow and may lag behind the current build.
 
@@ -70,8 +71,9 @@ Licensed under the [Apache License 2.0](LICENSE). Launcher artwork may only be u
 
 ## Credits
 
-- **RikkaApps/Shizuku** — upstream architecture and Binder protocol. [Upstream project](https://github.com/RikkaApps/Shizuku)
-- **Razgame** — app list fix. [Fork](https://github.com/Razgame/Shizuku) · [Nightzuku commit](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
-- **Porter (d4rken-org)** — ideas for signature verification, config ownership, safer permission prompts, and wireless ADB discovery. [Porter](https://github.com/d4rken-org/porter)
-- **Dimzuku and BombPerry’s Shizuku fork** — ideas for wireless ADB startup before unlock, loopback scanning, and port history. [Dimzuku](https://github.com/Dimlos-jp/Dimzuku) · [BombPerry’s fork](https://github.com/BombPerry/Shizuku)
-- **thedjchi** — feature ideas adopted in Nightzuku. [GitHub](https://github.com/thedjchi)
+- **[RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku)** — upstream architecture and Binder protocol.
+- **[MonetSU](https://github.com/monetcarlos2026/MonetSU)** — Offline Restart idea by MonetCarlos.
+- **[Razgame](https://github.com/Razgame/Shizuku)** — app list fix ([commit](https://github.com/kerneldroid/Nightzuku/commit/6e92830e34ca109e9029f1dbdf3c819c64402b8f)).
+- **[Porter (d4rken-org)](https://github.com/d4rken-org/porter)** — ideas for signature verification, config ownership, safer permission prompts, and wireless ADB discovery.
+- **[Dimzuku](https://github.com/Dimlos-jp/Dimzuku) and [BombPerry’s Shizuku fork](https://github.com/BombPerry/Shizuku)** — ideas for wireless ADB startup before unlock, loopback scanning, and port history.
+- **[thedjchi](https://github.com/thedjchi)** — feature ideas adopted in Nightzuku.

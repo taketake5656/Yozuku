@@ -2,6 +2,9 @@
 
 package moe.shizuku.manager.settings
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.OfflineMode
+import moe.shizuku.manager.session.label
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatDelegate
@@ -29,7 +32,6 @@ import moe.shizuku.manager.control.ControlSettingsContent
 import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.ui.compose.AnimatedScreenContent
 import moe.shizuku.manager.ui.compose.SettingsItem
-import moe.shizuku.manager.ui.compose.SettingsMasterSwitchCard
 import moe.shizuku.manager.ui.compose.SettingsSection
 import moe.shizuku.manager.ui.compose.SettingsSwitchItem
 import moe.shizuku.manager.ui.compose.ShizukuExpressiveTheme
@@ -255,27 +257,32 @@ private fun StartupCategorySection(state: SettingsUiState) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsMasterSwitchCard(
-            title = stringResource(R.string.settings_start_on_boot),
-            summary = stringResource(R.string.settings_start_on_boot_summary),
-            icon = R.drawable.ic_server_restart,
-            checked = state.startOnBoot,
-            onCheckedChange = { state.updateStartOnBoot(it) }
-        )
-
-        if (state.startOnBoot) {
-            SettingsItem(
+        val bootGroupCount = if (state.startOnBoot) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            SettingsSwitchItem(
                 index = 0,
-                count = 1,
-                icon = if (state.bootLaunchMethod == LaunchMethod.ROOT && state.isRooted) {
-                    R.drawable.ic_root_24dp
-                } else {
-                    R.drawable.ic_wadb_24
-                },
-                title = stringResource(R.string.settings_boot_method_title),
-                summary = methodSummary,
-                onClick = { state.showBootMethodDialog = true }
+                count = bootGroupCount,
+                icon = R.drawable.ic_server_restart,
+                title = stringResource(R.string.settings_start_on_boot),
+                summary = stringResource(R.string.settings_start_on_boot_summary),
+                checked = state.startOnBoot,
+                onCheckedChange = { state.updateStartOnBoot(it) }
             )
+
+            if (state.startOnBoot) {
+                SettingsItem(
+                    index = 1,
+                    count = bootGroupCount,
+                    icon = if (state.bootLaunchMethod == LaunchMethod.ROOT && state.isRooted) {
+                        R.drawable.ic_root_24dp
+                    } else {
+                        R.drawable.ic_wadb_24
+                    },
+                    title = stringResource(R.string.settings_boot_method_title),
+                    summary = methodSummary,
+                    onClick = { state.showBootMethodDialog = true }
+                )
+            }
         }
 
         if (state.startOnBoot && state.bootLaunchMethod != LaunchMethod.ROOT) {
@@ -316,7 +323,8 @@ private fun StartupCategorySection(state: SettingsUiState) {
             state.adbTcpMode -> 2
             else -> 1
         }
-        val adbOptionsCount = legacyTcpRows + 2
+        val offline by OfflineRestart.state.collectAsState()
+        val adbOptionsCount = legacyTcpRows + 3
         SettingsSection(stringResource(R.string.settings_adb_options_section)) {
             if (legacyTcpRows > 0) {
                 SettingsSwitchItem(
@@ -366,6 +374,14 @@ private fun StartupCategorySection(state: SettingsUiState) {
                     state.disableUsbAdbOnStop = enabled
                 }
             )
+            SettingsItem(
+                index = legacyTcpRows + 2,
+                count = adbOptionsCount,
+                icon = R.drawable.ic_server_restart,
+                title = stringResource(R.string.offline_title),
+                summary = stringResource(offline.mode.label),
+                onClick = { state.showOfflineDialog = true }
+            )
         }
     }
 }
@@ -385,20 +401,21 @@ private fun SecurityCategorySection(state: SettingsUiState) {
                 onClick = { state.refreshSecurityState() }
             )
         } else {
-            SettingsMasterSwitchCard(
-                title = stringResource(R.string.settings_security_pause_access_title),
-                summary = stringResource(R.string.settings_security_pause_access_summary),
-                icon = R.drawable.ic_shield_24,
-                checked = state.securityPolicy.accessPaused,
-                onCheckedChange = { paused ->
-                    state.updateSecurityPolicy { it.copy(accessPaused = paused) }
-                }
-            )
-
             SettingsSection(stringResource(R.string.settings_security_section_protection)) {
                 SettingsSwitchItem(
                     index = 0,
-                    count = 1,
+                    count = 2,
+                    icon = R.drawable.ic_shield_24,
+                    title = stringResource(R.string.settings_security_pause_access_title),
+                    summary = stringResource(R.string.settings_security_pause_access_summary),
+                    checked = state.securityPolicy.accessPaused,
+                    onCheckedChange = { paused ->
+                        state.updateSecurityPolicy { it.copy(accessPaused = paused) }
+                    }
+                )
+                SettingsSwitchItem(
+                    index = 1,
+                    count = 2,
                     icon = R.drawable.ic_shield_24,
                     title = stringResource(R.string.settings_security_block_isolated_title),
                     summary = stringResource(R.string.settings_security_block_isolated_summary),
@@ -503,19 +520,7 @@ private fun SecurityCategorySection(state: SettingsUiState) {
                                 summary = kindLabel,
                                 checked = user.allowed,
                                 onCheckedChange = { enabled ->
-                                    state.updateSecurityPolicy { cur ->
-                                        val nextUsers = cur.allowedUserIds.toMutableSet()
-                                        if (enabled) {
-                                            nextUsers.add(user.userId)
-                                        } else {
-                                            nextUsers.remove(user.userId)
-                                        }
-                                        cur.copy(
-                                            allowedUserIds = nextUsers,
-                                            allowWorkProfile = if (!enabled && user.isWorkProfile) false else cur.allowWorkProfile,
-                                            allowSecondaryUsers = if (!enabled && !user.isWorkProfile && !user.isIsolated) false else cur.allowSecondaryUsers
-                                        )
-                                    }
+                                    state.updateSecurityPolicy { it.withUserAccess(user, enabled) }
                                 }
                             )
                         }
@@ -635,10 +640,7 @@ private fun LanguageCategorySection(
             count = itemCount,
             icon = R.drawable.ic_baseline_link_24,
             title = stringResource(R.string.settings_translation),
-            summary = stringResource(
-                R.string.settings_translation_summary,
-                stringResource(R.string.app_name)
-            ),
+            summary = stringResource(R.string.settings_translation_summary),
             onClick = onOpenTranslationUrl
         )
     }
@@ -652,8 +654,49 @@ internal fun SettingsDialogsHost(
     localeOptions: List<LocaleOption>,
     nightValues: List<Int>,
     nightLabels: List<String>,
-    onRecreate: () -> Unit
+    onRecreate: () -> Unit,
+    onOpenTranslationUrl: () -> Unit = {}
 ) {
+    if (state.showTranslationDialog) {
+        PlatformConfirmDialog(
+            isWatch = isWatch,
+            isTv = isTv,
+            title = stringResource(R.string.settings_translation),
+            message = stringResource(R.string.settings_translation_dialog_message),
+            confirmLabel = stringResource(R.string.settings_translation_open_prs),
+            dismissLabel = stringResource(android.R.string.ok),
+            onDismiss = { state.showTranslationDialog = false },
+            onConfirm = {
+                state.showTranslationDialog = false
+                onOpenTranslationUrl()
+            }
+        )
+    }
+
+    if (state.showOfflineDialog) {
+        val offline by OfflineRestart.state.collectAsState()
+        PlatformChoiceDialog(
+            isWatch = isWatch,
+            isTv = isTv,
+            title = stringResource(R.string.offline_title),
+            choices = OfflineMode.entries.map { mode ->
+                val summary = when (mode) {
+                    OfflineMode.DISABLED -> null
+                    OfflineMode.RESTART -> stringResource(R.string.offline_restart_hint)
+                    OfflineMode.QUARTER_HOUR -> stringResource(R.string.offline_standby_hint)
+                    else -> null
+                }
+                ChoiceOption(title = stringResource(mode.label), summary = summary)
+            },
+            selectedIndex = offline.mode.ordinal,
+            onDismiss = { state.showOfflineDialog = false },
+            onSelect = { index ->
+                OfflineRestart.configure(OfflineMode.entries[index])
+                state.showOfflineDialog = false
+            }
+        )
+    }
+
     if (state.showLanguageDialog) {
         val choices = remember(localeOptions) {
             localeOptions.map {
@@ -718,7 +761,7 @@ internal fun SettingsDialogsHost(
             state.securityPolicy.binderDeliveryMode == SecurityPolicyState.BINDER_DELIVERY_AUTHORIZED_ONLY
         ) 1 else 0
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_security_delivery_mode_title),
             choices = deliveryChoices,
@@ -757,7 +800,7 @@ internal fun SettingsDialogsHost(
         )
         val selectedMethodIndex = if (state.bootLaunchMethod == LaunchMethod.ROOT && state.isRooted) 1 else 0
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_boot_method_title),
             choices = bootMethodChoices,
@@ -779,7 +822,7 @@ internal fun SettingsDialogsHost(
         }
         val selectedTimeout = timeoutValues.indexOf(state.bootDiscoveryTimeoutSec).coerceAtLeast(0)
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_boot_timeout_title),
             choices = timeoutChoices,
@@ -801,7 +844,7 @@ internal fun SettingsDialogsHost(
         }
         val selectedRetries = retryValues.indexOf(state.bootMaxRetries).coerceAtLeast(0)
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_boot_retries_title),
             choices = retryChoices,
@@ -816,7 +859,9 @@ internal fun SettingsDialogsHost(
         )
     }
 
-    if (state.showAdbTcpPortDialog) {
+    if (state.showAdbTcpPortDialog && (isTv || isWatch)) {
+        DevicePortDialog(state, isWatch)
+    } else if (state.showAdbTcpPortDialog) {
         ShizukuExpressiveTheme {
             var portInput by remember(state.adbTcpPort) { mutableStateOf(state.adbTcpPort.toString()) }
             val parsedPort = portInput.trim().toIntOrNull()

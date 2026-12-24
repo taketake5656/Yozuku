@@ -1,5 +1,6 @@
 package moe.shizuku.manager.home
 
+import moe.shizuku.manager.session.OfflineRestart
 import moe.shizuku.manager.utils.Logger.LOGGER
 
 import android.Manifest
@@ -146,7 +147,10 @@ abstract class HomeActivity : AppActivity() {
                         onManageApps = { startActivity(Intent(this@HomeActivity, ApplicationManagementActivity::class.java)) },
                         onTerminal = { startActivity(Intent(this@HomeActivity, ShellTutorialActivity::class.java)) },
                         onStartRoot = {
-                            if (EnvironmentUtils.isRooted() && canUseWirelessAdb()) {
+                            if (!EnvironmentUtils.isTV(this@HomeActivity) &&
+                                !EnvironmentUtils.isWatch(this@HomeActivity) &&
+                                EnvironmentUtils.isRooted() && canUseWirelessAdb()
+                            ) {
                                 showStartMethodDialog = true
                             } else {
                                 startRoot()
@@ -180,6 +184,11 @@ abstract class HomeActivity : AppActivity() {
                             SmartLogManager.syncAll(this@HomeActivity)
                             showManualSmartLogDialog = true
                         },
+                        onOpenDeveloperOptions = { openDeveloperOptions() },
+                        onOpenAppInfo = { openAppInfo() },
+                        onReportIssue = {
+                            CustomTabsHelper.launchUrlOrCopy(this@HomeActivity, Helps.GITHUB_ISSUES_URL)
+                        },
                         onRequestLocalNetworkPermission = {
                             requestLocalNetworkPermission { permissionRefreshTick.intValue++ }
                         }
@@ -202,6 +211,7 @@ abstract class HomeActivity : AppActivity() {
                         HomeStopDialog(
                             onDismiss = { showStopDialog = false },
                             onConfirm = {
+                                OfflineRestart.end()
                                 val appCtx = applicationContext
                                 moe.shizuku.manager.nightdog.NightDogClient.markIntentionalStop()
                                 Thread {
@@ -456,6 +466,29 @@ abstract class HomeActivity : AppActivity() {
             granted = permission == null ||
                 ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
         )
+    }
+
+    private fun openDeveloperOptions() {
+        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+            putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+        }
+        try {
+            startActivity(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            LOGGER.w("Developer options activity not found", e)
+        }
+    }
+
+    private fun openAppInfo() {
+        val intent = Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", packageName, null)
+        )
+        try {
+            startActivity(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            LOGGER.w("App info activity not found", e)
+        }
     }
 
     private fun copyDiagnostics(text: String) {

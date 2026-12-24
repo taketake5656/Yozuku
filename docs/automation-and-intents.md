@@ -29,7 +29,7 @@ Yozuku には、制御のための通信の方法が 2 つあります。
 | 鍵の保存 | クライアントごとの 256 ビットのシークレットは、Android Keystore の AES-256-GCM で暗号化して保存し、SHA-256 の検証用の値と組にします。シークレットそのものは、作成時と更新時に 1 回だけ表示します。 |
 | スコープ | 許可や鍵は、それぞれ明示したスコープ（`start`、`stop`、`restart`、`status`、`nightdog`）に限られます。 |
 | 一定時間での比較 | HMAC のダイジェスト、鍵の検証用の値、署名証明書のダイジェストは、すべて `MessageDigest.isEqual` で比べます。 |
-| リプレイの防止 | プロバイダのチャレンジは `30 秒` で期限が切れ、1 回しか使えません。インテントの nonce（8〜128 文字）は、署名付きの要求が有効な間ずっと追跡します。リプレイ用のキャッシュがいっぱいになると、新しい署名付きの要求を一時的に制限します。 |
+| リプレイの防止 | プロバイダのチャレンジは `30 秒` で期限が切れ、1 回しか使えません。インテントの nonce（8〜128 文字。`|` と制御文字は使えません）は、署名付きの要求が有効な間ずっと追跡します。リプレイ用のキャッシュがいっぱいになると、新しい署名付きの要求を一時的に制限します。 |
 | 総当たりへのロック | `5 分` 以内に `5` 回続けて認証に失敗すると、呼び出し元や鍵ごとにロックし、指数的に時間を延ばします（`60 秒`〜最大 `15 分`）。 |
 | 再読み込み | 設定で **再読み込み** をタップすると、ポリシーと鍵を読み直し、レシーバーを同期し直して、未使用のプロバイダのチャレンジとロックを消去します。使用済みのインテントの nonce は、期限が来るまで残ります。 |
 
@@ -38,7 +38,7 @@ Yozuku には、制御のための通信の方法が 2 つあります。
 | コマンド（`command`） | 必要なスコープ | 任意のエクストラ | 説明 |
 | :--- | :--- | :--- | :--- |
 | `start` | `start` | `mode`（`auto` \| `root` \| `adb`） | 停止していればサーバーを起動します。 |
-| `stop` | `stop` | `pause_nightdog`（`Boolean`、既定は `true`） | サーバーを停止します。任意で、先に NightDog を無効にします。 |
+| `stop` | `stop` | `pause_nightdog`（`Boolean`、既定は `true`） | サーバーを停止し、待っている自動復帰を取り消します。NightDog の設定も変えるには、`nightdog` スコープも必要です。 |
 | `restart` | `restart` | `mode`、`pause_nightdog` | （動いていれば）停止してから、サーバーを起動します。 |
 | `toggle` | `start`、`stop` | `mode`、`pause_nightdog` | 動いていれば停止し、止まっていれば起動します。 |
 | `status` | `status` | — | 動作状態、UID、バージョン、NightDog の状態を返します。 |
@@ -46,6 +46,14 @@ Yozuku には、制御のための通信の方法が 2 つあります。
 | `nightdog_disable` | `nightdog` | — | NightDog のウォッチドッグを無効にします。 |
 
 > 注（コードとの対応）: `mode=root` は、ポリシーの `allow_root_mode_override`（既定は有効。設定画面には項目がありません）が無効だと `ROOT_UNAVAILABLE` で拒否されます。`mode=auto` は、設定の起動方法（root が使えれば root、そうでなければワイヤレス ADB）に従います（`ControlCommandExecutor.kt`）。
+
+### NightDog と署名付きのコマンド
+
+意図した停止は、サーバーがすでに止まっていても、待っている自動復帰を取り消します。`stop`、`restart`、`toggle` で、保存されている NightDog の設定まで無効にできるのは、特権のあるプロバイダの呼び出し元と、`nightdog` スコープを持つクライアントだけです。ほかの呼び出し元の起動と停止の権限は、これまでと変わりません。
+
+`pause_nightdog` を省略するか true にしたときは、どちらの通信の方法でも、もとの 4 項目の HMAC の文字列を使います。署名付きの `stop`、`restart`、`toggle` で `pause_nightdog=false` を送るときは、HMAC を計算する前に、文字列 `|pause_nightdog=false` をそのまま末尾に加えます。たとえば `stop|<timestamp>|<nonce>|auto|pause_nightdog=false` に署名します。false を明示して送っている既存の署名付きの自動化は、署名の作り方を変える必要があります。既定のモードは `auto` です。
+
+> 注（コードとの対応）: `mode` は署名を確かめる前に正規化されます。省略したときや、`root`・`adb` 以外の値のときは `auto` になるので、署名する文字列の `<mode>` にも空文字列ではなく `auto` を入れてください（`NightControlReceiver.kt`、`NightControlProvider.kt`）。
 
 ## アプリへの組み込み
 
@@ -123,3 +131,11 @@ val code = reply?.getString("code")
 - `manager/src/main/java/moe/shizuku/manager/control/NightControlReceiver.kt`
 - `manager/src/main/java/moe/shizuku/manager/control/ControlAccessRequestActivity.kt`
 - `manager/src/main/java/moe/shizuku/manager/control/ControlSettingsContent.kt`
+
+## オフライン再起動
+
+[オフライン再起動](offline-restart.md) を有効にすると、ADB で行われる再起動では、可能なら生きているシェルのセッションを使います。待機中は、ADB での起動や再起動でセッションを再開し、停止でセッションを手放します。既存の認可のスコープはそのまま適用されます。待機に入るには、マネージャーの画面での操作が必要です。
+
+応答の項目 `offline_phase` は、`idle`、`stopping`、`standby`、`starting`、`expired`、`failed` のいずれかです。`running` は、これまでどおりサーバーの状態を示します。起動を要求した後は、もう一度状態を確認してください。
+
+> 注（コードとの対応）: セッションを使った再起動は、サーバーが ADB（uid 2000）で動いていて、オフライン再起動の設定が「無効」以外のときだけです。待機中に `mode=root` で起動や再起動をすると、待機のセッションを終了してから root で起動します（`ControlCommandExecutor.kt`）。

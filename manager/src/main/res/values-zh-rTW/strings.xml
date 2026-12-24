@@ -18,7 +18,7 @@
     <string name="settings_user_interface">外觀</string>
     <string name="settings_startup">啟動</string>
     <string name="settings_start_on_boot">開機時自動啟動</string>
-    <string name="settings_start_on_boot_summary">重新啟動後透過 Root 或無線 ADB 自動啟動 Yozuku 服務</string>
+    <string name="settings_start_on_boot_summary">重新啟動後以選取的方式啟動 Yozuku</string>
 
     <!-- ADB -->
     <string name="development_settings">開發人員選項</string>
@@ -48,7 +48,7 @@
     <string name="home_adb_dialog_view_command_copy_button">複製</string>
     <string name="home_adb_dialog_view_command_button_send">傳送</string>
     <string name="home_wireless_adb_title"><![CDATA[透過無線偵錯啟動]]></string>
-    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 以上版本中，可以啟用無線偵錯，不必連接電腦即可直接在裝置上啟動 Yozuku。<p>請先查看逐步指南。]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 以上版本中，可以啟用無線偵錯，不必連接電腦即可直接在裝置上啟動 Yozuku。<br>請先查看逐步指南。]]></string>
     <string name="home_wireless_adb_description_pre_11"><![CDATA[在 Android 11 之前的版本中，必須連接電腦才能啟用無線偵錯。]]></string>
     <string name="home_wireless_adb_view_guide_button">逐步指南</string>
     <string name="home_local_network_title">區域網路存取</string>
@@ -111,15 +111,11 @@
     <string name="terminal_tutorial_2_description">例如，若要在 %1$s 中使用 Yozuku，應將 %2$s 取代為 %3$s（%4$s 是 %1$s 的套件名稱）。</string>
     <string name="terminal_tutorial_3">最後，將檔案移到終端機應用程式可以存取的位置，即可使用 %1$s 透過 Yozuku 執行指令。</string>
     <string name="terminal_tutorial_3_description">提示：為 %1$s 授予執行權限並將其加入 %2$s，即可直接使用 %1$s。</string>
-    <string name="rish_description"><![CDATA[
-使用 %1$s，你可以在任何終端機應用程式中連線並操作由 Yozuku 執行的 shell。
-<p>關於 %1$s 的詳細用法，請輕觸以查看文件。
-    ]]></string>
     <string name="settings_black_night_theme">純黑夜間主題</string>
     <string name="settings_black_night_theme_summary">啟用夜間模式時使用純黑主題</string>
     <string name="settings_translation_contributors">翻譯貢獻者</string>
-    <string name="settings_translation">參與翻譯</string>
-    <string name="settings_translation_summary">協助我們將 %s 翻譯成你的語言</string>
+    <string name="settings_translation">翻譯說明</string>
+    <string name="settings_translation_summary">由作者藉助 AI 維護，不再新增內建語言；歡迎透過 PR 提交修正。</string>
     <string name="settings_use_system_color">使用系統主題顏色</string>
     <string name="settings_category_startup_summary">自動啟動 Yozuku</string>
     <string name="settings_category_appearance_summary">主題、深色模式和顏色</string>
@@ -161,7 +157,6 @@
     <string name="dialog_requesting_legacy_message"><![CDATA[<b>%1$s</b> 支援新版 Yozuku，但正在要求舊版 Yozuku。這可能是因為 Yozuku 未執行，請在 Yozuku 應用程式中檢查。<p>舊版 Yozuku 已於 2019 年 3 月停止支援。]]></string>
     <string name="dialog_requesting_legacy_button_open_shizuku">開啟 Yozuku</string>
     <string name="lab_features_summary">實驗性功能</string>
-    <string name="nightdog_section_title">NightDog 伺服器監控</string>
     <string name="nightdog_title">NightDog 監控程式</string>
     <string name="nightdog_summary">伺服器內建的看門狗，監控停止回應與系統服務 Binder 中斷</string>
     <string name="nightdog_description">NightDog 只在 shizuku_server 內部執行。它透過心跳監控主執行緒，並使用 Binder linkToDeath 追蹤重要的系統服務（package、activity、user、appops）。它無法重新啟動被外部終止的伺服器；如需從外部重新啟動，請使用開機時啟動或「自動化與 Intent」。</string>
@@ -361,7 +356,6 @@
     <string name="tv_state_on">開</string>
     <string name="tv_state_off">關</string>
     <string name="tv_app_authorized">已授權</string>
-    <string name="tv_app_denied">已拒絕</string>
     <string name="settings_automation">自動化與 Intent</string>
     <string name="settings_category_automation_summary">Provider、HMAC Intent 與範圍權杖金鑰</string>
     <string name="settings_automation_root_on">已開啟 • %1$d 組金鑰</string>
@@ -404,4 +398,44 @@
     <string name="control_rotate_key_button">輪替</string>
     <string name="control_revoke_button">撤銷</string>
     <string name="control_copied_toast">已複製</string>
+
+    <string name="app_management_filter_granted_only">僅已授權</string>
+    <string name="app_management_sort_granted_first">已授權優先</string>
+    <string name="app_management_update_failed">有 %1$d 項權限更新失敗。第一個套件：%2$s</string>
+    <string name="terminal_export_complete">兩個檔案皆已匯出。</string>
+    <string name="terminal_export_conflict">已有同名檔案或資料夾。請選擇其他資料夾。</string>
+    <string name="terminal_export_failed">匯出未完成。請先檢查目的資料夾，再重試。</string>
+    <string name="settings_translation_dialog_message">翻譯由作者藉助 AI 維護，不再計劃新增內建語言。如發現措辭問題，歡迎在 GitHub 上提交 pull request 修正。</string>
+    <string name="settings_translation_open_prs">檢視 PR</string>
+    <string name="menu_more_options">更多選項</string>
+    <string name="home_menu_app_info">應用程式資訊</string>
+    <string name="home_menu_report_issue">回報問題</string>
+    <string name="starter_confirmation_failed">啟動命令已結束，但 Yozuku 未連線至服務。請檢查啟動記錄後再試一次。</string>
+    <string name="offline_title">離線重新啟動</string>
+    <string name="offline_restart_only">僅重新啟動</string>
+    <string name="offline_quarter_hour">待命 · 15 分鐘</string>
+    <string name="offline_hour">待命 · 1 小時</string>
+    <string name="offline_six_hours">待命 · 6 小時</string>
+    <string name="offline_session">待命 · 直到工作階段結束</string>
+    <string name="offline_restart_hint">無須 Wi-Fi 即可重新啟動執行中的 ADB 服務。</string>
+    <string name="offline_standby_hint">待命時服務會停止，但管理程式的處理程序存續期間仍保留 shell 權限。完全停止會結束工作階段。</string>
+    <string name="offline_stopping">正在停止服務…</string>
+    <string name="offline_standby">待命中</string>
+    <string name="offline_starting">正在啟動服務…</string>
+    <string name="offline_expired">工作階段已結束，請重新啟動 Yozuku。</string>
+    <string name="offline_failed">無法離線重新啟動，請查看偵錯記錄。</string>
+    <string name="offline_suspend">進入待命</string>
+    <string name="offline_resume">離線恢復</string>
+    <string name="offline_end">結束工作階段</string>
+    <string name="offline_until">可用至 %1$s</string>
+    <string name="device_start_root">使用 root 啟動</string>
+    <string name="device_restart_root">使用 root 重新啟動</string>
+    <string name="device_apps">應用程式</string>
+    <string name="device_running">執行中</string>
+    <string name="device_stopped">已停止</string>
+    <string name="device_start_wireless">透過 Wi-Fi 啟動</string>
+    <string name="device_automation_enabled">啟用自動化</string>
+    <string name="device_display_language">外觀和語言</string>
+    <string name="device_system_settings">系統應用程式設定</string>
+    <string name="device_about">關於 Yozuku</string>
 </resources>

@@ -34,13 +34,7 @@ Nightzuku は個人がベストエフォートで運営するオープンソー�
 
 ## 脆弱性を非公開で報告する
 
-1. **GitHub Security Advisories（推奨）:** [Report a vulnerability](https://github.com/kerneldroid/Nightzuku/security/advisories/new) から送ってください。
-2. **暗号化したメール:** [メンテナーの OpenPGP 公開鍵](security-public-key.asc) で暗号化し、[kerneldroid@proton.me](mailto:kerneldroid@proton.me) に送ってください。暗号化する前に、主鍵のフィンガープリントを確かめてください。
-
-   `7D68 F93D 57B9 E7E1 0A64 A575 0296 1045 5ADD 29E9`
-
-   仮名の送信元アドレスでもかまいません。OpenPGP が守るのはメッセージの内容で、メールの経路のメタデータは守られないことに注意してください。
-3. **暗号化しないメール:** 暗号化できない場合は、秘密の情報や非公開の添付ファイルを含めずに、機密でない報告を [kerneldroid@proton.me](mailto:kerneldroid@proton.me) に送ってください。
+GitHub の非公開の脆弱性の報告（Private Vulnerability Reporting）で送ってください: [Report a vulnerability](https://github.com/kerneldroid/Nightzuku/security/advisories/new)
 
 次の内容を含めてください。
 - 影響を受ける Nightzuku のバージョン、またはコミットの SHA
@@ -53,6 +47,6 @@ Nightzuku は個人がベストエフォートで運営するオープンソー�
 ## 協調した開示の方針
 
 - **受領が確認された場合:** 修正とアドバイザリーの調整が済むまで、脆弱性を非公開にしておいてください（受領の確認から 90 日の標準の開示期間。修正がリリースされればそれより早く）。
-- **45 日間、受領の確認がない・無視された場合:** 上のいずれかの方法で非公開で送った有効な脆弱性の報告や CVE に、送信から**暦日で 45 日以内にメンテナーからの返信や受領の確認がない**場合、報告者はそれ以上待たずに公開してかまいません。
+- **45 日間、受領の確認がない・無視された場合:** GitHub Security Advisories で非公開で送った有効な脆弱性の報告や CVE に、送信から**暦日で 45 日以内にメンテナーからの返信や受領の確認がない**場合、報告者はそれ以上待たずに公開してかまいません。
 
 ふつうの不具合や機能の要望は、[GitHub Issues](https://github.com/kerneldroid/Nightzuku/issues)（上流）を使ってください。

@@ -5,10 +5,6 @@
 
 package moe.shizuku.manager.management
 
-import moe.shizuku.manager.utils.Logger.LOGGER
-
-import kotlinx.coroutines.CancellationException
-
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -16,44 +12,55 @@ import android.content.pm.PermissionInfo
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Deselect
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CheckableDropdownMenuItem
 import androidx.compose.material3.DockedSearchBar
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
@@ -72,17 +79,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PermissionInfoCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kerneldroid.nightzuku.api.NightProtocol
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -99,6 +113,7 @@ import moe.shizuku.manager.ui.compose.SettingsSectionHeader
 import moe.shizuku.manager.ui.compose.SettingsSwitchItem
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.ShizukuLazyScaffold
+import moe.shizuku.manager.utils.Logger.LOGGER
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.Shizuku
@@ -106,6 +121,7 @@ import rikka.shizuku.Shizuku
 @Composable
 internal fun PhoneApplicationManagementContent(
     rows: List<AppRow>?,
+    loadIcon: LoadManagementIcon,
     onNavigateUp: () -> Unit,
     onToggle: (AppRow) -> Unit,
     onSetAll: (Boolean) -> Unit,
@@ -113,7 +129,9 @@ internal fun PhoneApplicationManagementContent(
     onAdbLimited: () -> Unit
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchActive by rememberSaveable { mutableStateOf(false) }
+    var grantedOnly by rememberSaveable { mutableStateOf(false) }
+    var grantedFirst by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     var activeControlKey by rememberSaveable { mutableStateOf<String?>(null) }
     val activeControlRow = remember(rows, activeControlKey) {
         activeControlKey?.let { key -> rows?.firstOrNull { it.key == key } }
@@ -146,6 +164,7 @@ internal fun PhoneApplicationManagementContent(
         if (routeKey != null && targetRow != null) {
             DeepAppControlScreen(
                 row = targetRow,
+                loadIcon = loadIcon,
                 onBack = {
                     activeControlKey = null
                     onRefreshGranted()
@@ -155,24 +174,20 @@ internal fun PhoneApplicationManagementContent(
             )
         } else {
             val current = rows
-            val filteredRows = remember(current, searchQuery) {
+            val filteredRows = remember(current, searchQuery, grantedOnly, grantedFirst) {
                 val q = searchQuery.trim()
-                if (current == null) {
-                    null
-                } else if (q.isEmpty()) {
-                    current
-                } else {
-                    current.filter {
-                        it.title.contains(q, ignoreCase = true) ||
-                            it.packageName.contains(q, ignoreCase = true)
+                current?.let { list ->
+                    val filtered = list.filter { row ->
+                        val matchesQuery = q.isEmpty() ||
+                            row.title.contains(q, ignoreCase = true) ||
+                            row.packageName.contains(q, ignoreCase = true)
+                        matchesQuery && (!grantedOnly || row.granted)
                     }
+                    if (grantedFirst) filtered.sortedByDescending { it.granted } else filtered
                 }
             }
-            val nativeRows = remember(filteredRows) {
-                filteredRows?.filter { it.isNativeWire }.orEmpty()
-            }
-            val legacyRows = remember(filteredRows) {
-                filteredRows?.filter { !it.isNativeWire }.orEmpty()
+            val (nativeRows, legacyRows) = remember(filteredRows) {
+                filteredRows.orEmpty().partition { it.isNativeWire }
             }
 
             ShizukuLazyScaffold(
@@ -187,24 +202,81 @@ internal fun PhoneApplicationManagementContent(
                             IconButton(onClick = { menuExpanded = true }) {
                                 ShizukuIcon(R.drawable.ic_more_vert_24)
                             }
-                            DropdownMenu(
+                            DropdownMenuPopup(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false }
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.app_management_select_all)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSetAll(true)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.app_management_deselect_all)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSetAll(false)
-                                    }
-                                )
+                                DropdownMenuGroup(
+                                    shapes = MenuDefaults.groupShape(0, 2)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_management_select_all)) },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SelectAll,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(MenuDefaults.TrailingIconSize)
+                                            )
+                                        },
+                                        shape = MenuDefaults.itemShape(0, 2).shape,
+                                        onClick = {
+                                            menuExpanded = false
+                                            onSetAll(true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_management_deselect_all)) },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Deselect,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(MenuDefaults.TrailingIconSize)
+                                            )
+                                        },
+                                        shape = MenuDefaults.itemShape(1, 2).shape,
+                                        onClick = {
+                                            menuExpanded = false
+                                            onSetAll(false)
+                                        }
+                                    )
+                                }
+                                Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+                                DropdownMenuGroup(
+                                    shapes = MenuDefaults.groupShape(1, 2)
+                                ) {
+                                    CheckableDropdownMenuItem(
+                                        checked = grantedOnly,
+                                        onCheckedChange = {
+                                            grantedOnly = it
+                                            menuExpanded = false
+                                        },
+                                        text = { Text(stringResource(R.string.app_management_filter_granted_only)) },
+                                        shapes = MenuDefaults.itemShape(0, 2),
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = if (grantedOnly) Icons.Rounded.Check else Icons.Rounded.FilterList,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(MenuDefaults.TrailingIconSize)
+                                            )
+                                        }
+                                    )
+                                    CheckableDropdownMenuItem(
+                                        checked = grantedFirst,
+                                        onCheckedChange = {
+                                            grantedFirst = it
+                                            menuExpanded = false
+                                        },
+                                        text = { Text(stringResource(R.string.app_management_sort_granted_first)) },
+                                        shapes = MenuDefaults.itemShape(1, 2),
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = if (grantedFirst) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Sort,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(MenuDefaults.TrailingIconSize)
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -245,7 +317,7 @@ internal fun PhoneApplicationManagementContent(
                                         SearchBarDefaults.InputField(
                                             query = searchQuery,
                                             onQueryChange = { searchQuery = it },
-                                            onSearch = { searchActive = false },
+                                            onSearch = { focus.clearFocus() },
                                             expanded = false,
                                             onExpandedChange = { },
                                             placeholder = {
@@ -303,6 +375,7 @@ internal fun PhoneApplicationManagementContent(
                                     index = index,
                                     count = nativeRows.size,
                                     row = row,
+                                    loadIcon = loadIcon,
                                     onToggle = onToggle,
                                     onOpenDetails = { activeControlKey = row.key }
                                 )
@@ -327,6 +400,7 @@ internal fun PhoneApplicationManagementContent(
                                     index = index,
                                     count = legacyRows.size,
                                     row = row,
+                                    loadIcon = loadIcon,
                                     onToggle = onToggle,
                                     onOpenDetails = { activeControlKey = row.key }
                                 )
@@ -344,25 +418,31 @@ internal fun AppPermissionRow(
     index: Int,
     count: Int,
     row: AppRow,
+    loadIcon: LoadManagementIcon,
     onToggle: (AppRow) -> Unit,
     onOpenDetails: () -> Unit
 ) {
+    val sessionOnly = row.granted && row.isOneTime
+    val timerActive = row.granted && row.timerRemainingMs > 0L
+    val switchInteraction = remember { MutableInteractionSource() }
+
     SegmentedListItem(
+        onClick = onOpenDetails,
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
         contentPadding = PaddingValues(0.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
         ) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .clickable(role = Role.Button, onClick = onOpenDetails)
-                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 92.dp, top = 12.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -371,7 +451,7 @@ internal fun AppPermissionRow(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
-                    row.icon?.let { icon ->
+                    managementIcon(row, loadIcon)?.let { icon ->
                         Image(bitmap = icon, contentDescription = null)
                     }
                 }
@@ -390,8 +470,6 @@ internal fun AppPermissionRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val sessionOnly = row.granted && row.isOneTime
-                    val timerActive = row.granted && row.timerRemainingMs > 0L
                     if (sessionOnly || timerActive || row.requiresRoot) {
                         Row(
                             modifier = Modifier
@@ -430,17 +508,26 @@ internal fun AppPermissionRow(
             }
             Box(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .align(Alignment.CenterEnd)
+                    .width(88.dp)
+                    .fillMaxHeight()
                     .toggleable(
                         value = row.granted,
                         role = Role.Switch,
+                        interactionSource = switchInteraction,
+                        indication = null,
                         onValueChange = { onToggle(row) }
                     )
                     .semantics { contentDescription = row.title }
-                    .padding(start = 8.dp, end = 16.dp),
-                contentAlignment = Alignment.Center
+                    .padding(end = 16.dp),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                ExpressiveSwitch(checked = row.granted, onCheckedChange = null)
+                ExpressiveSwitch(
+                    checked = row.granted,
+                    onCheckedChange = { onToggle(row) },
+                    interactionSource = switchInteraction,
+                    modifier = Modifier.clearAndSetSemantics { }
+                )
             }
         }
     }
@@ -470,6 +557,7 @@ private fun AppStatusLabel(
 @Composable
 internal fun DeepAppControlScreen(
     row: AppRow,
+    loadIcon: LoadManagementIcon,
     onBack: () -> Unit,
     onAdbLimited: () -> Unit,
     onStateMutated: () -> Unit
@@ -479,7 +567,7 @@ internal fun DeepAppControlScreen(
     val scope = rememberCoroutineScope()
     val userId = remember(row.uid) { UserHandleCompat.getUserId(row.uid) }
     var refreshTick by remember { mutableIntStateOf(0) }
-    var snapshot by remember {
+    var snapshot by remember(row.key) {
         mutableStateOf(
             AppControlSnapshot(
                 uid = row.uid,
@@ -494,48 +582,36 @@ internal fun DeepAppControlScreen(
         )
     }
 
-    val packageInfo = remember(row.packageName, userId) {
-        runCatching {
-            ShizukuSystemApis.getPackageInfo(
-                row.packageName,
-                (PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA).toLong(),
-                userId
-            ) ?: pm.getPackageInfo(
-                row.packageName,
-                PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
-            )
-        }.getOrNull()
-    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var metadata by remember(row.key) { mutableStateOf<AppMetadata?>(null) }
+    var runtimePermissionStates by remember(row.key) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    val runtimePermissions = metadata?.permissions.orEmpty()
 
-    val runtimePermissions = remember(packageInfo) {
-        packageInfo?.requestedPermissions.orEmpty().mapNotNull { permission ->
-            val info = runCatching { pm.getPermissionInfo(permission, 0) }.getOrNull()
-                ?: return@mapNotNull null
-            val base = info.protectionLevel and 0xf
-            if (base != PermissionInfo.PROTECTION_DANGEROUS) return@mapNotNull null
-            permission to info.loadLabel(pm).toString()
-        }
-    }
-
-    var runtimePermissionStates by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-
-    LaunchedEffect(row.uid, row.packageName, refreshTick) {
-        while (true) {
-            val freshSnapshot = withContext(Dispatchers.IO) {
-                AuthorizationManager.getAppControlInfo(row.packageName, row.uid)
+    LaunchedEffect(lifecycle, row.key, refreshTick) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val details = metadata ?: withContext(Dispatchers.IO) {
+                readAppMetadata(pm, row.packageName, userId)
             }
-            snapshot = freshSnapshot
-            val permStates = withContext(Dispatchers.IO) {
-                runtimePermissions.associate { (perm, _) ->
-                    val granted = runCatching {
-                        ShizukuSystemApis.checkPermission(perm, row.packageName, userId) ==
-                            PackageManager.PERMISSION_GRANTED
-                    }.getOrDefault(false)
-                    perm to granted
+            while (true) {
+                val previous = runtimePermissionStates
+                val (fresh, states) = withContext(Dispatchers.IO) {
+                    val info = AuthorizationManager.getAppControlInfo(row.packageName, row.uid)
+                    val grants = details.permissions.associate { (name, _) ->
+                        val granted = try {
+                            ShizukuSystemApis.checkPermission(name, row.packageName, userId) ==
+                                PackageManager.PERMISSION_GRANTED
+                        } catch (_: Exception) {
+                            previous[name] ?: false
+                        }
+                        name to granted
+                    }
+                    info to grants
                 }
+                snapshot = fresh
+                metadata = details
+                runtimePermissionStates = states
+                delay(1000L)
             }
-            runtimePermissionStates = permStates
-            delay(1000L)
         }
     }
 
@@ -578,7 +654,6 @@ internal fun DeepAppControlScreen(
         onNavigateUp = onBack,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Expressive App Identity Header
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -598,7 +673,7 @@ internal fun DeepAppControlScreen(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest
                         ) {
-                            row.icon?.let { icon ->
+                            managementIcon(row, loadIcon)?.let { icon ->
                                 Image(
                                     bitmap = icon,
                                     contentDescription = null,
@@ -638,7 +713,7 @@ internal fun DeepAppControlScreen(
                             onClick = {},
                             label = { Text("UID ${row.uid}") }
                         )
-                        packageInfo?.versionName?.takeIf { it.isNotBlank() }?.let { ver ->
+                        metadata?.versionName?.takeIf { it.isNotBlank() }?.let { ver ->
                             AssistChip(
                                 onClick = {},
                                 label = { Text("v$ver") }
@@ -649,7 +724,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 2. Session-Only Access & Auto-Revoke Timer
         item {
             SettingsSection(title = stringResource(R.string.app_control_session_section)) {
                 SettingsSwitchItem(
@@ -750,7 +824,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 3. Fine-Grained Nightzuku Capabilities
         item {
             val caps = snapshot.capabilities
             SettingsSection(title = stringResource(R.string.app_control_capabilities_section)) {
@@ -793,7 +866,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 4. Runtime Permissions Manager
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -803,8 +875,8 @@ internal fun DeepAppControlScreen(
                 ) {
                     SettingsSectionHeader(title = stringResource(R.string.app_control_runtime_section))
                     if (runtimePermissions.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilledTonalIconButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Surface(
                                 onClick = {
                                     runPrivilegedAction {
                                         runtimePermissions.forEach { (perm, _) ->
@@ -812,15 +884,27 @@ internal fun DeepAppControlScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.size(40.dp)
+                                shape = RoundedCornerShape(
+                                    topStart = 16.dp,
+                                    bottomStart = 16.dp,
+                                    topEnd = 6.dp,
+                                    bottomEnd = 6.dp
+                                ),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.primary
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = stringResource(R.string.app_control_runtime_grant_all),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DoneAll,
+                                        contentDescription = stringResource(R.string.app_control_runtime_grant_all),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
-                            OutlinedIconButton(
+                            Surface(
                                 onClick = {
                                     runPrivilegedAction {
                                         runtimePermissions.forEach { (perm, _) ->
@@ -828,19 +912,33 @@ internal fun DeepAppControlScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.size(40.dp)
+                                shape = RoundedCornerShape(
+                                    topStart = 6.dp,
+                                    bottomStart = 6.dp,
+                                    topEnd = 16.dp,
+                                    bottomEnd = 16.dp
+                                ),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Block,
-                                    contentDescription = stringResource(R.string.app_control_runtime_revoke_all),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RemoveDone,
+                                        contentDescription = stringResource(R.string.app_control_runtime_revoke_all),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                if (runtimePermissions.isEmpty()) {
+                if (metadata == null) {
+                    LoadingIndicator(Modifier.size(36.dp))
+                } else if (runtimePermissions.isEmpty()) {
                     SettingsItem(
                         index = 0,
                         count = 1,
@@ -873,7 +971,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 5. Process & Security Diagnostics
         item {
             val hasSigner = snapshot.signerSha256.isNotBlank()
             val diagCount = if (hasSigner) 4 else 3
@@ -945,6 +1042,15 @@ internal fun DeepAppControlScreen(
                     onClick = null
                 )
                 if (hasSigner) {
+                    val copySigner = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("SHA-256", snapshot.signerSha256))
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_copied_to_clipboard, snapshot.signerSha256),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                     SettingsItem(
                         index = 3,
                         count = diagCount,
@@ -952,22 +1058,17 @@ internal fun DeepAppControlScreen(
                         title = stringResource(R.string.app_control_signer_sha256),
                         summary = snapshot.signerSha256,
                         showChevron = false,
+                        onClick = copySigner,
                         headerAction = {
-                            IconButton(
-                                onClick = {
-                                    context.getSystemService(ClipboardManager::class.java)
-                                        ?.setPrimaryClip(ClipData.newPlainText("SHA-256", snapshot.signerSha256))
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.toast_copied_to_clipboard, snapshot.signerSha256),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Rounded.ContentCopy,
-                                    contentDescription = stringResource(android.R.string.copy),
-                                    modifier = Modifier.size(18.dp)
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -978,9 +1079,40 @@ internal fun DeepAppControlScreen(
     }
 }
 
+private data class AppMetadata(val versionName: String?, val permissions: List<Pair<String, String>>)
+
+private fun readAppMetadata(pm: PackageManager, packageName: String, userId: Int): AppMetadata {
+    val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
+    val info = try {
+        ShizukuSystemApis.getPackageInfo(packageName, flags.toLong(), userId)
+            ?: if (userId == UserHandleCompat.myUserId()) pm.getPackageInfo(packageName, flags) else null
+    } catch (_: Exception) {
+        null
+    }
+    val permissions = info?.requestedPermissions.orEmpty().mapNotNull { name ->
+        try {
+            val permission = pm.getPermissionInfo(name, 0)
+            val base = PermissionInfoCompat.getProtection(permission)
+            if (base != PermissionInfo.PROTECTION_DANGEROUS) return@mapNotNull null
+            name to permission.loadLabel(pm).toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+    return AppMetadata(info?.versionName, permissions)
+}
+
 private fun formatDurationShort(durationMs: Long): String {
     val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+}
+
+@Composable
+internal fun deviceAppSummary(app: AppRow): String {
+    val session = if (app.granted && app.isOneTime) stringResource(R.string.app_control_session_only) else null
+    val timer = if (app.granted && app.timerRemainingMs > 0L) formatDurationShort(app.timerRemainingMs) else null
+    val root = if (app.requiresRoot) stringResource(R.string.app_management_item_summary_requires_root) else null
+    return listOfNotNull(session, timer, root, app.packageName).joinToString(" · ")
 }

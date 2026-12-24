@@ -30,6 +30,7 @@ Googlebook OS への対応は、上流の `dev` ブランチで確認済みで�
 - **アプリのアクセスの制御**: そのセッションだけの許可、すべてのアクセスの一時停止、ユーザーやプロファイルごとのアクセスの設定。
 - **クライアントの互換性**: ネイティブの Nightzuku の Binder API と、従来の Shizuku のインターフェースに対応します。従来のインターフェースは **セキュリティとアクセス** で無効にできます。
 - **自動化とインテント**: カーネルで呼び出し元を確かめる `ContentProvider`（`kerneldroid.nightzuku.control`）と、リプレイ攻撃を防ぐ HMAC-SHA256 のブロードキャスト インテント（アプリごとのスコープ付きの鍵）。[自動化とインテント](docs/automation-and-intents.md) を参照してください。
+- **[オフライン再起動](docs/offline-restart.md)**: ADB で動いているサーバーを、所有者が Wi-Fi なしで再起動したり、一時的な待機のセッションを保ったりできます。設定で有効にします。
 - **サービスの診断**: デバッグログと [NightDog](docs/nightdog.md)。NightDog は `shizuku_server` の中で動く任意のウォッチドッグで、止まったスレッドやシステムサービスの Binder を復旧します。
 
 ADB モジュールと LPE コネクタは、現在の開発版から削除されました。
@@ -41,7 +42,7 @@ ADB モジュールと LPE コネクタは、現在の開発版から削除さ�
 
 | スマートフォン | Wear OS | Android TV |
 | :---: | :---: | :---: |
-| <img src="screenshots/phone/main.png" width="175" alt="スマートフォンでの Yozuku のホーム画面"> | <img src="screenshots/wearos/main.png" width="135" alt="Wear OS での Yozuku のホーム画面"> | <img src="screenshots/tv/main.png" width="310" alt="Android TV での Yozuku のホーム画面"> |
+| <img src="screenshots/phone/main.webp" width="175" alt="スマートフォンでの Yozuku のホーム画面"> | <img src="screenshots/wearos/main.webp" width="135" alt="Wear OS での Yozuku のホーム画面"> | <img src="screenshots/tv/main.webp" width="310" alt="Android TV での Yozuku のホーム画面"> |
 
 [すべてのスクリーンショット](screenshots)。上流のワークフローがエミュレーターで撮影したもの（英語表示）で、現在のビルドより古いことがあります。
 
@@ -93,8 +94,9 @@ cd Yozuku
 
 ## クレジット
 
-- **RikkaApps/Shizuku** — 上流のアーキテクチャと Binder のプロトコル。[上流のプロジェクト](https://github.com/RikkaApps/Shizuku)
-- **Razgame** — アプリ一覧の修正。[フォーク](https://github.com/Razgame/Shizuku) · [Nightzuku のコミット](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
-- **Porter（d4rken-org）** — 署名の検証、設定ファイルの所有権、より安全な権限の要求、ワイヤレス ADB の検出についてのアイデア。[Porter](https://github.com/d4rken-org/porter)
-- **Dimzuku と BombPerry の Shizuku のフォーク** — ロック解除前のワイヤレス ADB による起動、ループバックのスキャン、ポートの履歴についてのアイデア。[Dimzuku](https://github.com/Dimlos-jp/Dimzuku) · [BombPerry のフォーク](https://github.com/BombPerry/Shizuku)
-- **thedjchi** — Nightzuku に取り入れられた機能のアイデア。[GitHub](https://github.com/thedjchi)
+- **[RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku)** — 上流のアーキテクチャと Binder のプロトコル。
+- **[MonetSU](https://github.com/monetcarlos2026/MonetSU)** — MonetCarlos によるオフライン再起動のアイデア。
+- **[Razgame](https://github.com/Razgame/Shizuku)** — アプリ一覧の修正（[コミット](https://github.com/kerneldroid/Nightzuku/commit/6e92830e34ca109e9029f1dbdf3c819c64402b8f)）。
+- **[Porter（d4rken-org）](https://github.com/d4rken-org/porter)** — 署名の検証、設定ファイルの所有権、より安全な権限の要求、ワイヤレス ADB の検出についてのアイデア。
+- **[Dimzuku](https://github.com/Dimlos-jp/Dimzuku) と [BombPerry の Shizuku のフォーク](https://github.com/BombPerry/Shizuku)** — ロック解除前のワイヤレス ADB による起動、ループバックのスキャン、ポートの履歴についてのアイデア。
+- **[thedjchi](https://github.com/thedjchi)** — Nightzuku に取り入れられた機能のアイデア。
